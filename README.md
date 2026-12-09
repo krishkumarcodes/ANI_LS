@@ -1,11 +1,14 @@
-<div align="center">
+# ANI_LS
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+A native Android (Kotlin + Jetpack Compose) terminal-UI anime list and discovery app backed by **AniList**, **MyAnimeList (via Jikan v4)**, and **Kitsu**. All user data and offline caches stay 100% on-device.
 
-  <h1>Built with AI Studio</h2>
+## Features
+- **3 Live Data Sources + Fallback Chain:** AniList GraphQL, Jikan v4 REST (throttled), and Kitsu JSON:API with per-screen `[AL] [MAL] [KT]` switching and cross-source score comparison.
+- **5 Screens + Detail:** `HOM` (Continue Watching, Airing Today, Trending, Seasonal, Top/Popular), `FND` (Debounced search, multi-facet filter sheet, Grid/List/Table views), `LST` (Offline-capable Room library, swipe actions, JSON & MAL XML export/import), `CAL` (Weekly timezone-aware airing schedule), `SYS` (Stats histogram, activity heatmap, theme/font/FX settings, About), and `Detail` (Editable MY ENTRY panel, episodes checklist, characters/VAs, relations, reminders).
+- **TUI Design System:** 3 switchable themes (`PAPER`, `INK`, `BLUEPRINT`), bundled `Doto` + `DotGothic16` + 7 selectable `[OFL]` monospace fonts, 24dp graph-paper grid, optional grain/scanlines, poster halftone/mono-dither FX, and collapsible `>_` Command Bar.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
-
-  <a href="https://aistudio.google.com/apps">Start building</a>
-
-</div>
+## Build & Test
+```bash
+./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest
+```

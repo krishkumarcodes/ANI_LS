@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="128"
+    android:viewportHeight="128">
+    <!-- Stepped pixel play triangle -->
+    <path
+        android:fillColor="#E7E4DA"
+        android:pathData="M34,26h14v8h-14z M34,34h28v8h-28z M34,42h42v8h-42z M34,50h56v8h-56z M34,58h42v8h-42z M34,66h28v8h-28z M34,74h14v8h-14z" />
+    <!-- Vermilion block cursor -->
+    <path
+        android:fillColor="#D2461C"
+        android:pathData="M34,92h32v8h-32z" />
+</vector>
