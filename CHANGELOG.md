@@ -1,12 +1,12 @@
 # CHANGELOG
 
 All notable changes to **ANI_LS** are documented in this file.
-Every release produces a preserved, versioned APK under [`releases/`](./releases) and on [GitHub Releases](https://github.com/krishkumarcodes/ANI_LS/releases), with the latest release always marked **STABLE**.
+Every release produces a preserved, versioned APK under [`apk/`](./apk) and on [GitHub Releases](https://github.com/krishkumarcodes/ANI_LS/releases), with the latest release always marked **STABLE**.
 
 ---
 
 ## [1.0.0] — 2026-12-09 `[STABLE]`
-**Artifact:** `ANI_LS-v1.0.0-stable.apk` (`versionCode: 1`)
+**Artifact:** `apk/ANI_LS-v1.0.0-stable.apk` (`versionCode: 1`)
 
 ### Added
 - **Terminal-UI Design System:**

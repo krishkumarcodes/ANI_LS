@@ -1,147 +1,325 @@
 <div align="center">
 
-<img src="./assets/logo.svg" alt="ANI_LS Logo" width="96" height="96" />
+<img src="./assets/banner-tui.svg" alt="ANI_LS Terminal UI Banner" width="100%" />
+
+<br/><br/>
 
 # `ANI_LS`
 
-**A Terminal-UI Anime List & Discovery Instrument for Android**
+**A Precision Terminal-UI Anime List & Discovery Instrument for Android**
 
-[![Latest Stable Release](https://img.shields.io/badge/RELEASE-v1.0.0%20STABLE-D2461C?style=for-the-badge&labelColor=0E0E0C)](https://github.com/krishkumarcodes/ANI_LS/releases/latest)
-[![Download APK](https://img.shields.io/badge/DOWNLOAD-ANI__LS--v1.0.0--stable.apk-2F6B3A?style=for-the-badge&logo=android&logoColor=white&labelColor=0E0E0C)](https://github.com/krishkumarcodes/ANI_LS/releases/download/v1.0.0/ANI_LS-v1.0.0-stable.apk)
-[![License: MIT](https://img.shields.io/badge/LICENSE-MIT-1A1A17?style=for-the-badge&labelColor=E4E0D3)](./LICENSE)
+<!-- LIVE GITHUB METRICS & DOWNLOAD BADGES -->
+<p>
+  <a href="https://github.com/krishkumarcodes/ANI_LS/releases/latest">
+    <img src="https://img.shields.io/github/v/release/krishkumarcodes/ANI_LS?label=STABLE%20RELEASE&color=D2461C&labelColor=0E0E0C&style=for-the-badge" alt="Latest Release" />
+  </a>
+  <a href="https://github.com/krishkumarcodes/ANI_LS/releases/download/v1.0.0/ANI_LS-v1.0.0-stable.apk">
+    <img src="https://img.shields.io/badge/DOWNLOAD-APK%20v1.0.0-2F6B3A?style=for-the-badge&logo=android&logoColor=white&labelColor=0E0E0C" alt="Download APK" />
+  </a>
+  <a href="./LICENSE">
+    <img src="https://img.shields.io/github/license/krishkumarcodes/ANI_LS?label=LICENSE&color=1A1A17&labelColor=E4E0D3&style=for-the-badge" alt="MIT License" />
+  </a>
+</p>
 
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.4-1B1F4B?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org)
-[![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-1B1F4B?style=flat-square&logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
-[![Min SDK](https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-1A1A17?style=flat-square)](https://developer.android.com)
-[![Sources](https://img.shields.io/badge/APIs-AniList%20%7C%20Jikan%20%7C%20Kitsu-D2461C?style=flat-square)](#-multi-source-architecture)
+<p>
+  <a href="https://github.com/krishkumarcodes/ANI_LS/stargazers">
+    <img src="https://img.shields.io/github/stars/krishkumarcodes/ANI_LS?style=flat-square&logo=github&color=D2461C&labelColor=0E0E0C" alt="GitHub Stars" />
+  </a>
+  <a href="https://github.com/krishkumarcodes/ANI_LS/network/members">
+    <img src="https://img.shields.io/github/forks/krishkumarcodes/ANI_LS?style=flat-square&logo=git&color=1B1F4B&labelColor=0E0E0C" alt="GitHub Forks" />
+  </a>
+  <a href="https://github.com/krishkumarcodes/ANI_LS/releases">
+    <img src="https://img.shields.io/github/downloads/krishkumarcodes/ANI_LS/total?style=flat-square&color=2F6B3A&labelColor=0E0E0C&label=APK%20Downloads" alt="APK Downloads" />
+  </a>
+  <a href="https://github.com/krishkumarcodes/ANI_LS/commits/main">
+    <img src="https://img.shields.io/github/last-commit/krishkumarcodes/ANI_LS?style=flat-square&color=E8D9A8&labelColor=0E0E0C" alt="Last Commit" />
+  </a>
+  <a href="https://github.com/krishkumarcodes/ANI_LS/issues">
+    <img src="https://img.shields.io/github/issues/krishkumarcodes/ANI_LS?style=flat-square&color=8A877C&labelColor=0E0E0C" alt="Issues" />
+  </a>
+  <img src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-1A1A17?style=flat-square&logo=android&logoColor=white" alt="Android 7.0+" />
+  <img src="https://img.shields.io/badge/Kotlin-2.4-1B1F4B?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
+  <img src="https://img.shields.io/badge/Jetpack%20Compose-M3-1B1F4B?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
+</p>
+
+<p>
+  <a href="#-download-stable-apk">Download APK</a> •
+  <a href="#-visual-design--themes">Themes</a> •
+  <a href="#-feature-cards">Features</a> •
+  <a href="#-multi-source-architecture">APIs</a> •
+  <a href="#-automated-apk-archive--changelog">Releases</a> •
+  <a href="#-live-star-history--activity">Star History</a> •
+  <a href="#-developer">Developer</a>
+</p>
 
 </div>
 
 ---
 
-```text
-┌──────────────────────────────────────────────────────────────────────┐
-│ > ANI_LS v1.0.0 [STABLE] :: TERMINAL ANIME INDEX                     │
-│ > SOURCES   : ANILIST [OK] · JIKAN/MAL [OK] · KITSU [OK]             │
-│ > STORAGE   : 100% ON-DEVICE (ROOM SQLITE + DATASTORE + DISK CACHE)  │
-│ > TELEMETRY : ZERO · NO LOGIN · NO BACKEND · MIT OPEN SOURCE         │
-└──────────────────────────────────────────────────────────────────────┘
-```
+## ⬇ Download Stable APK
 
-**ANI_LS** (pronounced *"ani-ls"*, like listing your anime in a Unix shell) is a calm, precision-crafted native Android anime tracker and discovery app built in **Kotlin & Jetpack Compose**. Instead of neon hacker clichés or cluttered cards, it treats anime tracking like a designed tactile instrument—monospace typography, 24dp graph-paper grids, segmented progress bars, and rich color reserved exclusively for anime posters and key state markers.
-
----
-
-## 📦 Releases & Direct APK Downloads
-
-> **Policy:** Every release build is compiled, versioned (`v1.0.0`, `v1.0.1`, ...), and preserved in both [GitHub Releases](https://github.com/krishkumarcodes/ANI_LS/releases) and the [`releases/`](./releases) directory. Older APKs are **never deleted**, and the newest release is always tagged **STABLE**.
+> **Zero-Delete APK Policy:** Every versioned build is compiled into [`./apk`](./apk) (`ANI_LS-v<version>-stable.apk`) and mirrored on [GitHub Releases](https://github.com/krishkumarcodes/ANI_LS/releases). Previous APKs are **always preserved**, and the newest release is always flagged **`STABLE`**.
 
 <div align="center">
 
-### [⬇ DOWNLOAD LATEST STABLE APK (`v1.0.0`)](https://github.com/krishkumarcodes/ANI_LS/releases/download/v1.0.0/ANI_LS-v1.0.0-stable.apk)
-
-*Direct repo fallback:* [`releases/ANI_LS-v1.0.0-stable.apk`](./releases/ANI_LS-v1.0.0-stable.apk)
+<table>
+  <tr>
+    <td align="center" width="320">
+      <br/>
+      <strong>LATEST STABLE BUILD</strong><br/>
+      <code>v1.0.0</code> · Android 7.0+ (API 24–36)<br/><br/>
+      <a href="https://github.com/krishkumarcodes/ANI_LS/releases/download/v1.0.0/ANI_LS-v1.0.0-stable.apk">
+        <img src="https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20STABLE%20APK-v1.0.0%20(~20%20MB)-D2461C?style=for-the-badge&labelColor=0E0E0C" alt="Download Stable APK v1.0.0" />
+      </a><br/><br/>
+      <a href="./apk/ANI_LS-v1.0.0-stable.apk">Direct Repo APK (<code>apk/ANI_LS-v1.0.0-stable.apk</code>)</a> · <a href="./CHANGELOG.md">Changelog</a>
+      <br/><br/>
+    </td>
+    <td width="460">
+      <strong>RELEASE ARCHIVE (<code>apk/</code>)</strong><br/><br/>
+      <table>
+        <thead>
+          <tr>
+            <th>Version</th>
+            <th>Status</th>
+            <th>APK File</th>
+            <th>Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>v1.0.0</code></td>
+            <td><strong><code>STABLE</code></strong></td>
+            <td><a href="./apk/ANI_LS-v1.0.0-stable.apk"><code>ANI_LS-v1.0.0-stable.apk</code></a></td>
+            <td><a href="./CHANGELOG.md#100--2026-12-09-stable">Release Notes</a></td>
+          </tr>
+        </tbody>
+      </table>
+    </td>
+  </tr>
+</table>
 
 </div>
 
-| Version | Status | APK Artifact | Changelog |
-| :--- | :--- | :--- | :--- |
-| **v1.0.0** | `STABLE` (Latest) | [`ANI_LS-v1.0.0-stable.apk`](https://github.com/krishkumarcodes/ANI_LS/releases/download/v1.0.0/ANI_LS-v1.0.0-stable.apk) · [`in-repo`](./releases/ANI_LS-v1.0.0-stable.apk) | Initial stable release — 3 live APIs, TUI engine, offline Room library, stats & command bar ([details](./CHANGELOG.md#100--2026-12-09-stable)) |
-
-See [`CHANGELOG.md`](./CHANGELOG.md) for full release notes across versions.
-
 ---
 
-## 🖥 Screens & Features
+## 🎨 Visual Design & Themes
 
-| Slot | Screen | Capabilities |
-| :---: | :--- | :--- |
-| **`HOM`** | **Home** | Live `Doto` weekday header, Continue Watching with inline `+1 EP` + undo toast, Airing Today countdowns, Trending, This Season, Top Rated, Most Popular, Library Stats strip, pull-to-refresh. |
-| **`FND`** | **Find** | Debounced live search (`400ms`), recent searches history, Filter Sheet (Format, Status, Season, Year, Genres, Sort, Min Score), `GRID \| LIST \| TABLE` views, infinite scroll + `[ LOAD MORE ]`. |
-| **`LST`** | **My List** | Status tabs (`ALL \| WATCH \| DONE \| HOLD \| DROP \| PLAN`) with counts, swipe-left `+1 EP` / swipe-right actions, completion prompt, 100% offline metadata snapshots, SAF JSON & MAL-XML export/import. |
-| **`CAL`** | **Calendar** | Weekly `MON–SUN` airing timeline in device local timezone, week switcher, `ALL \| MY LIST` toggle, `WATCHING` items pinned to top. |
-| **`SYS`** | **System** | **Stats** (days watched, score histogram, genre `SegBar`s, 12-week `░▒▓█` heatmap), **Settings** (themes, 7 fonts, poster FX, grain, scanlines, haptics, reset), **About** (developer profile, licenses). |
-| **`DTL`** | **Detail** | Hero banner, bracketed poster, lazy cross-source scores (`AL` / `MAL` / `KT`), next-episode notification/`ics` reminder, episode checklist, characters & VAs, relations, recommendations, editable `MY ENTRY` panel. |
-| **`>_`** | **Command Bar** | Collapsible terminal prompt with autocomplete: `search <text>`, `src al\|mal\|kt`, `theme paper\|ink\|blueprint`, `font <name>`, `list <status>`, `random`, `export`, `import`, `help`. |
+**ANI_LS** treats anime tracking like a calm, tactile precision instrument—inspired by dot-matrix instrumentation, graph-paper notebooks, and Unix terminals. No neon glow, no glassmorphism, no clutter: **posters carry the only rich color on screen**.
 
----
+<div align="center">
+  <img src="./assets/themes-preview.svg" alt="ANI_LS Themes Preview: PAPER, INK, BLUEPRINT" width="100%" />
+</div>
 
-## 🎨 Design System & Typography
-
-### Switchable Themes
-| Token | `PAPER` (Light) | `INK` (Dark) | `BLUEPRINT` (Drafting) |
-| :--- | :--- | :--- | :--- |
-| Background | `#D8D3C4` | `#0C0C0B` | `#ECEBE6` |
-| Surface | `#E4E0D3` | `#151513` | `#F6F5F1` |
-| Ink | `#1A1A17` | `#E7E4DA` | `#1B1F4B` |
-| Accent | `#D2461C` | `#E8D9A8` | `#1B1F4B` / `#D2461C` |
-
-### Bundled Typography (SIL OFL 1.1)
-- **Display Headers & Numerals:** `Doto`
-- **Native Japanese Titles:** `DotGothic16`
-- **Switchable UI Mono Fonts:** `Geist Mono` *(default)*, `JetBrains Mono`, `Fragment Mono`, `IBM Plex Mono`, `Space Mono`, `Martian Mono`, `Silkscreen`
-
----
-
-## 🌐 Multi-Source Architecture
-
-All providers map into a single unified `Anime` domain model via `AnimeRepository`:
-- **AniList** (`https://graphql.anilist.co`) — GraphQL queries, `429 Retry-After` handling, airing schedules, cover palette colors.
-- **MyAnimeList via Jikan v4** (`https://api.jikan.moe/v4`) — 390ms `Mutex`-throttled queue, 5xx retries, MAL rankings, episode lists, pictures.
-- **Kitsu** (`https://kitsu.io/api/edge`) — JSON:API sideloaded `included` mapping, streaming links, MAL ID lookup.
-- **Resilience:** Automatic fallback chain + Room `api_cache` table (10 min list TTL, 60 min detail TTL) + Coil 64 MB disk cache for seamless offline browsing.
-
----
-
-## 📦 Packages & Tech Stack
-
-| Layer | Package / Library | Purpose |
-| :--- | :--- | :--- |
-| **UI** | `androidx.compose.material3`, `ui`, `navigation-compose` | Declarative Jetpack Compose UI, adaptive layouts, type-safe routes |
-| **Media** | `io.coil-kt:coil-compose` (`2.7.0`) | Async poster loading + offline disk caching + halftone/dither FX |
-| **Networking** | `com.squareup.okhttp3:okhttp` (`4.10.0`) | GraphQL & REST client with retry, backoff, and timeouts |
-| **Database** | `androidx.room:room-runtime`, `room-ktx` (`2.7.0`) + KSP | Offline library, recent searches, activity heatmap, API cache |
-| **Preferences** | `androidx.datastore:datastore-preferences` (`1.1.7`) | Persisted theme, font, source, FX, and view settings |
-| **Testing** | `junit`, `robolectric` (`4.16.1`), `kotlinx-coroutines-test` | Local JVM unit & Room round-trip tests |
-
----
-
-## 🛠 Build & Run Locally
-
-```bash
-# Clone repository
-git clone https://github.com/krishkumarcodes/ANI_LS.git
-cd ANI_LS
-
-# Run unit & Robolectric tests
-./gradlew :app:testDebugUnitTest
-
-# Build APK
-./gradlew :app:assembleDebug
-```
-
----
-
-## 👨‍💻 Developer
+<br/>
 
 <table>
   <tr>
-    <td width="92" align="center">
-      <img src="https://avatars.githubusercontent.com/u/300054279?v=4" width="76" style="border-radius:6px" alt="Showden" />
+    <td width="33%" valign="top">
+      <strong>◈ 3+1 Switchable Palettes</strong><br/>
+      <code>PAPER</code> (warm paper + vermilion), <code>INK</code> (deep obsidian + warm bone), <code>BLUEPRINT</code> (ivory + architectural navy), plus <code>SYSTEM</code> auto-follow.
     </td>
-    <td>
-      <strong>Showden</strong> (<code>@krishkumarcodes</code>)<br/>
-      <em>B.Tech CSE | Frontend & Android Developer</em><br/><br/>
-      <a href="https://github.com/krishkumarcodes">GitHub Profile</a> ·
-      <a href="mailto:krishkumarcodes@gmail.com">krishkumarcodes@gmail.com</a> ·
-      <a href="https://github.com/krishkumarcodes/ANI_LS/releases">Releases</a>
+    <td width="33%" valign="top">
+      <strong>◈ 9 Bundled OFL Fonts</strong><br/>
+      <code>Doto</code> dot-matrix headers, <code>DotGothic16</code> native Japanese titles, and 7 switchable monospace UI fonts (<code>Geist</code>, <code>JetBrains</code>, <code>IBM Plex</code>, <code>Space</code>, <code>Martian</code>, <code>Fragment</code>, <code>Silkscreen</code>).
+    </td>
+    <td width="33%" valign="top">
+      <strong>◈ Tactile Surface FX</strong><br/>
+      24dp graph-paper grid canvas, toggleable film grain &amp; scanlines, halftone or <code>MONO DITHER</code> poster FX, segmented <code>▮▮▮▯</code> bars, and haptic feedback.
     </td>
   </tr>
 </table>
 
 ---
 
-## 📄 License & Attribution
+## 🧩 Feature Cards
 
-- Licensed under the **[MIT License](./LICENSE)** © 2026 **Showden (`krishkumarcodes`)**.
-- Data provided by **AniList**, **MyAnimeList (via Jikan)**, and **Kitsu**. `ANI_LS` is an independent, non-commercial open-source client and is not affiliated with any of these services.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3><code>HOM</code> // Home Dashboard</h3>
+      <ul>
+        <li>Big <code>Doto</code> live weekday header &amp; ticking device clock</li>
+        <li><strong>Continue Watching</strong> carousel with inline <code>[ +1 EP ]</code> &amp; undo toast</li>
+        <li><strong>Airing Today</strong> timeline with live countdowns (<code>IN 03h 12m</code>)</li>
+        <li>Trending, This Season (derived from date), Top Rated &amp; Most Popular</li>
+        <li>Library telemetry strip + pull-to-refresh (<code>[ REFRESHING ▖ ]</code>)</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3><code>FND</code> // Search &amp; Discovery</h3>
+      <ul>
+        <li>Sticky terminal search bar (<code>&gt; search anime_</code>) with 400ms debounce</li>
+        <li>Recent search chips (last 10) with instant rerun &amp; <code>[CLEAR]</code></li>
+        <li>Multi-facet <strong>Filter Sheet</strong> (Format, Status, Season, Year, Genres, Sort, Min Score)</li>
+        <li>3 view modes: <code>GRID</code> · <code>LIST</code> · <code>TABLE</code> (persisted)</li>
+        <li>Infinite scroll pagination + <code>[ LOAD MORE ]</code> fallback</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3><code>LST</code> // Offline Library</h3>
+      <ul>
+        <li>Status tabs (<code>ALL | WATCH | DONE | HOLD | DROP | PLAN</code>) with counts</li>
+        <li>Swipe-left for <code>+1 EP</code>, swipe-right for quick status/score sheet</li>
+        <li>Auto-prompt <code>[ MARK COMPLETED ]</code> when progress reaches total</li>
+        <li>Full offline metadata snapshots + Coil 64 MB disk poster cache</li>
+        <li>Zero-permission SAF export (<strong>JSON</strong> &amp; <strong>MAL XML</strong>) and import (Merge/Replace)</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3><code>CAL</code> // Weekly Airing Schedule</h3>
+      <ul>
+        <li><code>MON–SUN</code> day strip with today highlighted &amp; week shift arrows</li>
+        <li>Converted automatically to your device's local timezone</li>
+        <li><code>ALL | MY LIST</code> filter toggle</li>
+        <li>Entries in <code>WATCHING</code> pinned to the top with an accent dot</li>
+        <li>Quick <code>[ + ]</code> add directly from the airing timeline</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3><code>DTL</code> // Deep Anime Detail</h3>
+      <ul>
+        <li>Hero banner + bracketed poster (<code>┌ ┐ └ ┘</code>) + native <code>DotGothic16</code> title</li>
+        <li>Lazy <strong>Cross-Source Scores</strong> comparing <code>AL</code>, <code>MAL</code>, and <code>KT</code></li>
+        <li><strong>Next Episode</strong> local notification reminder or <code>.ics</code> calendar export</li>
+        <li>Episode checklist synced to progress, characters &amp; VAs, relations, trailers</li>
+        <li>Editable <strong>MY ENTRY</strong> panel: status, stepper, 10-seg score, dates, notes</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3><code>SYS</code> + <code>&gt;_</code> // Stats, Settings &amp; CLI</h3>
+      <ul>
+        <li>Equalizer-style 1–10 score distribution histogram &amp; genre <code>SegBar</code>s</li>
+        <li>12-week watch activity heatmap rendered in block glyphs (<code>░▒▓█</code>)</li>
+        <li>Live theme swatches, font preview menu, poster FX, adult gate, double-confirm reset</li>
+        <li>Collapsible <strong>Command Bar</strong> (<code>&gt;_</code>): <code>search</code>, <code>src</code>, <code>theme</code>, <code>font</code>, <code>list</code>, <code>random</code>, <code>export</code>, <code>import</code>, <code>help</code></li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 🌐 Multi-Source Architecture
+
+All three providers adapt into a unified `Anime` domain model via `AnimeRepository`—zero API keys, zero login, zero backend:
+
+```text
+  UI / ViewModels ──▶ AnimeRepository (Cache + Fallback Chain)
+                             │
+          ┌──────────────────┼──────────────────┐
+          ▼                  ▼                  ▼
+   AniListProvider     JikanProvider      KitsuProvider
+  (GraphQL, 429 RL)   (REST, 390ms Queue) (JSON:API Sideload)
+```
+
+| Provider | Protocol | Rate-Limit Strategy | Strengths |
+| :--- | :--- | :--- | :--- |
+| **AniList** `[AL]` | GraphQL (`graphql.anilist.co`) | `Retry-After` backoff on HTTP 429 | Rich metadata, cover hex palette, airing schedules |
+| **Jikan / MAL** `[MAL]` | REST v4 (`api.jikan.moe/v4`) | `Mutex` 390ms throttled queue + retries | MAL rank/scores, episode lists, pictures |
+| **Kitsu** `[KT]` | JSON:API (`kitsu.io/api/edge`) | Exponential backoff + MAL ID mapping | Fast edge catalog, streaming links |
+
+---
+
+## 🤖 Automated `apk/` Folder & Changelog Pipeline
+
+All compiled APKs are stored inside [`./apk/`](./apk/) and tracked automatically in [`CHANGELOG.md`](./CHANGELOG.md):
+
+1. **Gradle Task (`archiveStableApk`):**
+   ```bash
+   ./gradlew :app:archiveStableApk
+   ```
+   Compiles the app and writes `apk/ANI_LS-v<versionName>-stable.apk` while keeping all earlier versioned APKs intact.
+2. **Release Automation Script (`./scripts/release.sh`):**
+   ```bash
+   ./scripts/release.sh 1.0.1 "Your release summary"
+   ```
+   Automatically increments `versionCode`, updates `versionName`, runs unit & Robolectric tests, compiles `apk/ANI_LS-v1.0.1-stable.apk`, calculates SHA-256, and prepends a formatted entry to `CHANGELOG.md`.
+3. **GitHub Actions (`.github/workflows/release-apk.yml`):**
+   Pushing any `v*` tag automatically runs `./gradlew :app:testDebugUnitTest :app:archiveStableApk` and publishes a GitHub Release marked **`Latest` / `Stable`** with the APK attached.
+
+---
+
+## 📦 Packages & Dependencies
+
+| Category | Dependency | Version |
+| :--- | :--- | :--- |
+| **Core UI** | `androidx.compose.material3`, `androidx.navigation:navigation-compose` | BOM `2024.09.00` / `2.8.9` |
+| **Persistence** | `androidx.room:room-runtime`, `room-ktx`, `room-compiler` (KSP) | `2.7.0` |
+| **Preferences** | `androidx.datastore:datastore-preferences` | `1.1.7` |
+| **Networking** | `com.squareup.okhttp3:okhttp`, `retrofit`, `moshi-kotlin` | `4.10.0` / `2.12.0` / `1.15.2` |
+| **Images** | `io.coil-kt:coil-compose` | `2.7.0` |
+| **Testing** | `junit`, `org.robolectric:robolectric`, `kotlinx-coroutines-test` | `4.13.2` / `4.16.1` / `1.10.2` |
+
+<details>
+<summary><strong>🛠️ Local Build &amp; Test Commands</strong></summary>
+
+```bash
+git clone https://github.com/krishkumarcodes/ANI_LS.git
+cd ANI_LS
+
+# Run unit & Robolectric persistence tests
+./gradlew :app:testDebugUnitTest
+
+# Compile & archive versioned APK into ./apk/
+./gradlew :app:archiveStableApk
+```
+
+</details>
+
+---
+
+## ⭐ Live Star History & Activity
+
+<div align="center">
+
+<a href="https://github.com/krishkumarcodes/ANI_LS/stargazers">
+  <img src="https://api.star-history.com/svg?repos=krishkumarcodes/ANI_LS&type=Date&theme=dark" alt="Star History Chart" width="85%" />
+</a>
+
+<br/><br/>
+
+If you enjoy **ANI_LS**, drop a **⭐ Star** on the repository to support open-source development!
+
+<a href="https://github.com/krishkumarcodes/ANI_LS/stargazers">
+  <img src="https://img.shields.io/github/stars/krishkumarcodes/ANI_LS?style=social" alt="Star ANI_LS on GitHub" />
+</a>
+
+</div>
+
+---
+
+## 👨‍💻 Developer
+
+<div align="center">
+<table>
+  <tr>
+    <td width="110" align="center">
+      <img src="https://avatars.githubusercontent.com/u/300054279?v=4" width="88" alt="Showden Avatar" /><br/>
+      <sub><strong>@krishkumarcodes</strong></sub>
+    </td>
+    <td width="580">
+      <h3>Showden</h3>
+      <p><em>B.Tech CSE | Frontend &amp; Android Developer</em></p>
+      <p>
+        Creator &amp; maintainer of <strong>ANI_LS</strong>. Building crisp, offline-capable, open-source mobile &amp; web tools.
+      </p>
+      <p>
+        <a href="https://github.com/krishkumarcodes"><img src="https://img.shields.io/badge/GitHub-krishkumarcodes-0E0E0C?style=flat-square&logo=github" alt="GitHub" /></a>
+        <a href="mailto:krishkumarcodes@gmail.com"><img src="https://img.shields.io/badge/Email-krishkumarcodes%40gmail.com-D2461C?style=flat-square&logo=gmail&logoColor=white" alt="Email" /></a>
+        <a href="https://github.com/krishkumarcodes/ANI_LS/releases"><img src="https://img.shields.io/badge/Releases-ANI__LS-2F6B3A?style=flat-square" alt="Releases" /></a>
+      </p>
+    </td>
+  </tr>
+</table>
+</div>
+
+---
+
+## 📄 License & Disclaimer
+
+- Released under the **[MIT License](./LICENSE)** © 2026 **Showden (`krishkumarcodes`)**.
+- Anime metadata, posters, and airing schedules are provided by **AniList**, **MyAnimeList (via Jikan)**, and **Kitsu**. `ANI_LS` is an independent, non-commercial open-source client and is unaffiliated with any of these platforms.

@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 260" fill="none">
+  <defs>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#E7E4DA" stroke-opacity="0.07" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="880" height="260" rx="6" fill="#0C0C0B"/>
+  <rect width="880" height="260" rx="6" fill="url(#grid)"/>
+  <rect x="16" y="16" width="848" height="228" rx="2" fill="#151513" fill-opacity="0.92" stroke="#E7E4DA" stroke-opacity="0.22" stroke-width="1"/>
+
+  <!-- Corner brackets -->
+  <path d="M16 32 V16 H32 M848 16 H864 V32 M16 228 V244 H32 M848 244 H864 V228" stroke="#D2461C" stroke-width="2"/>
+
+  <!-- Top bar -->
+  <rect x="16" y="16" width="848" height="32" fill="#1E1E1B"/>
+  <line x1="16" y1="48" x2="864" y2="48" stroke="#E7E4DA" stroke-opacity="0.2" stroke-dasharray="3 6"/>
+  <text x="32" y="36" fill="#8A877C" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" letter-spacing="2">ANI_LS // TERMINAL ANIME INDEX</text>
+  <rect x="752" y="23" width="96" height="18" rx="2" fill="#D2461C"/>
+  <text x="800" y="36" text-anchor="middle" fill="#F6F5F1" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="700" letter-spacing="1.2">v1.0.0 STABLE</text>
+
+  <!-- Logo Tile -->
+  <rect x="40" y="74" width="112" height="112" rx="24" fill="#0E0E0C" stroke="#E7E4DA" stroke-opacity="0.2" stroke-width="1.5"/>
+  <g fill="#E7E4DA">
+    <rect x="68" y="98" width="14" height="7"/>
+    <rect x="68" y="105" width="28" height="7"/>
+    <rect x="68" y="112" width="42" height="7"/>
+    <rect x="68" y="119" width="56" height="7"/>
+    <rect x="68" y="126" width="42" height="7"/>
+    <rect x="68" y="133" width="28" height="7"/>
+    <rect x="68" y="140" width="14" height="7"/>
+  </g>
+  <rect x="68" y="158" width="28" height="7" fill="#D2461C"/>
+
+  <!-- Title & Subtitle -->
+  <text x="176" y="108" fill="#E7E4DA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="38" font-weight="700" letter-spacing="3">ANI_LS</text>
+  <rect x="336" y="84" width="16" height="24" fill="#D2461C"/>
+  <text x="176" y="134" fill="#8A877C" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" letter-spacing="1.5">PRECISION TERMINAL-UI ANIME TRACKER FOR ANDROID</text>
+
+  <!-- Live Source Status Pills -->
+  <rect x="176" y="150" width="132" height="26" rx="2" fill="#0C0C0B" stroke="#E7E4DA" stroke-opacity="0.22"/>
+  <text x="188" y="167" fill="#E7E4DA" font-family="ui-monospace, monospace" font-size="11">AL GRAPHQL</text>
+  <text x="278" y="167" fill="#7DB58A" font-family="ui-monospace, monospace" font-size="11">[OK]</text>
+
+  <rect x="318" y="150" width="142" height="26" rx="2" fill="#0C0C0B" stroke="#E7E4DA" stroke-opacity="0.22"/>
+  <text x="330" y="167" fill="#E7E4DA" font-family="ui-monospace, monospace" font-size="11">JIKAN / MAL</text>
+  <text x="428" y="167" fill="#7DB58A" font-family="ui-monospace, monospace" font-size="11">[OK]</text>
+
+  <rect x="470" y="150" width="136" height="26" rx="2" fill="#0C0C0B" stroke="#E7E4DA" stroke-opacity="0.22"/>
+  <text x="482" y="167" fill="#E7E4DA" font-family="ui-monospace, monospace" font-size="11">KITSU EDGE</text>
+  <text x="574" y="167" fill="#7DB58A" font-family="ui-monospace, monospace" font-size="11">[OK]</text>
+
+  <rect x="616" y="150" width="224" height="26" rx="2" fill="#0C0C0B" stroke="#E7E4DA" stroke-opacity="0.22"/>
+  <text x="628" y="167" fill="#E8D9A8" font-family="ui-monospace, monospace" font-size="11">OFFLINE :: ROOM + COIL CACHE</text>
+
+  <!-- Segmented Bar Footer -->
+  <text x="40" y="218" fill="#8A877C" font-family="ui-monospace, monospace" font-size="11" letter-spacing="1.4">&gt; READY_</text>
+  <g transform="translate(120, 206)">
+    <rect x="0" y="0" width="24" height="14" rx="1" fill="#E7E4DA"/>
+    <rect x="28" y="0" width="24" height="14" rx="1" fill="#E7E4DA"/>
+    <rect x="56" y="0" width="24" height="14" rx="1" fill="#E7E4DA"/>
+    <rect x="84" y="0" width="24" height="14" rx="1" fill="#E7E4DA"/>
+    <rect x="112" y="0" width="24" height="14" rx="1" fill="#E7E4DA"/>
+    <rect x="140" y="0" width="24" height="14" rx="1" fill="#E7E4DA"/>
+    <rect x="168" y="0" width="24" height="14" rx="1" fill="#E7E4DA"/>
+    <rect x="196" y="0" width="24" height="14" rx="1" fill="#E7E4DA"/>
+    <rect x="224" y="0" width="24" height="14" rx="1" fill="#E7E4DA"/>
+    <rect x="252" y="0" width="24" height="14" rx="1" fill="#E7E4DA"/>
+    <rect x="280" y="0" width="24" height="14" rx="1" fill="#E7E4DA"/>
+    <rect x="308" y="0" width="24" height="14" rx="1" fill="#E7E4DA"/>
+    <rect x="336" y="0" width="24" height="14" rx="1" fill="#E7E4DA"/>
+    <rect x="364" y="0" width="24" height="14" rx="1" fill="#E7E4DA"/>
+    <rect x="392" y="0" width="24" height="14" rx="1" fill="#E7E4DA"/>
+    <rect x="420" y="0" width="24" height="14" rx="1" fill="#E7E4DA"/>
+    <rect x="448" y="0" width="24" height="14" rx="1" fill="#D2461C"/>
+    <rect x="476" y="0" width="24" height="14" rx="1" fill="#E7E4DA" fill-opacity="0.18"/>
+    <rect x="504" y="0" width="24" height="14" rx="1" fill="#E7E4DA" fill-opacity="0.18"/>
+    <rect x="532" y="0" width="24" height="14" rx="1" fill="#E7E4DA" fill-opacity="0.18"/>
+  </g>
+  <text x="840" y="218" text-anchor="end" fill="#8A877C" font-family="ui-monospace, monospace" font-size="11">MIT OPEN SOURCE</text>
+</svg>

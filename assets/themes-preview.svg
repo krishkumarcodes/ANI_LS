@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 210" fill="none">
+  <!-- PAPER CARD -->
+  <g transform="translate(0, 0)">
+    <rect x="0" y="0" width="280" height="210" rx="3" fill="#D8D3C4" stroke="#1A1A17" stroke-opacity="0.3"/>
+    <rect x="14" y="14" width="252" height="182" rx="2" fill="#E4E0D3" stroke="#1A1A17" stroke-opacity="0.28"/>
+    <rect x="14" y="14" width="252" height="26" fill="#CBC6B6"/>
+    <text x="24" y="31" fill="#1A1A17" font-family="ui-monospace, monospace" font-size="10" font-weight="700" letter-spacing="1.5">THEME 01 // PAPER</text>
+    <text x="24" y="64" fill="#1A1A17" font-family="ui-monospace, monospace" font-size="22" font-weight="700">TUESDAY</text>
+    <text x="24" y="82" fill="#5E5B50" font-family="ui-monospace, monospace" font-size="10">09.12.26 17:13 · WARM BEIGE</text>
+    <line x1="24" y1="94" x2="254" y2="94" stroke="#1A1A17" stroke-opacity="0.28" stroke-dasharray="2 5"/>
+    <text x="24" y="114" fill="#1A1A17" font-family="ui-monospace, monospace" font-size="11">FRIEREN :: EP 18/28</text>
+    <g transform="translate(24, 124)">
+      <rect x="0" y="0" width="16" height="10" fill="#1A1A17"/>
+      <rect x="19" y="0" width="16" height="10" fill="#1A1A17"/>
+      <rect x="38" y="0" width="16" height="10" fill="#1A1A17"/>
+      <rect x="57" y="0" width="16" height="10" fill="#1A1A17"/>
+      <rect x="76" y="0" width="16" height="10" fill="#1A1A17"/>
+      <rect x="95" y="0" width="16" height="10" fill="#1A1A17"/>
+      <rect x="114" y="0" width="16" height="10" fill="#D2461C"/>
+      <rect x="133" y="0" width="16" height="10" fill="#1A1A17" fill-opacity="0.2"/>
+      <rect x="152" y="0" width="16" height="10" fill="#1A1A17" fill-opacity="0.2"/>
+      <rect x="171" y="0" width="16" height="10" fill="#1A1A17" fill-opacity="0.2"/>
+    </g>
+    <rect x="24" y="152" width="110" height="28" rx="2" fill="#D2461C"/>
+    <text x="79" y="170" text-anchor="middle" fill="#F6F5F1" font-family="ui-monospace, monospace" font-size="10">[ +1 EP ]</text>
+    <rect x="142" y="152" width="112" height="28" rx="2" fill="#E4E0D3" stroke="#1A1A17"/>
+    <text x="198" y="170" text-anchor="middle" fill="#1A1A17" font-family="ui-monospace, monospace" font-size="10">[ #D2461C ]</text>
+  </g>
+
+  <!-- INK CARD -->
+  <g transform="translate(300, 0)">
+    <rect x="0" y="0" width="280" height="210" rx="3" fill="#0C0C0B" stroke="#E7E4DA" stroke-opacity="0.2"/>
+    <rect x="14" y="14" width="252" height="182" rx="2" fill="#151513" stroke="#E7E4DA" stroke-opacity="0.18"/>
+    <rect x="14" y="14" width="252" height="26" fill="#1E1E1B"/>
+    <text x="24" y="31" fill="#E7E4DA" font-family="ui-monospace, monospace" font-size="10" font-weight="700" letter-spacing="1.5">THEME 02 // INK</text>
+    <text x="24" y="64" fill="#E7E4DA" font-family="ui-monospace, monospace" font-size="22" font-weight="700">TUESDAY</text>
+    <text x="24" y="82" fill="#8A877C" font-family="ui-monospace, monospace" font-size="10">09.12.26 17:13 · DEEP INK</text>
+    <line x1="24" y1="94" x2="254" y2="94" stroke="#E7E4DA" stroke-opacity="0.18" stroke-dasharray="2 5"/>
+    <text x="24" y="114" fill="#E7E4DA" font-family="ui-monospace, monospace" font-size="11">DANDADAN :: EP 10/12</text>
+    <g transform="translate(24, 124)">
+      <rect x="0" y="0" width="16" height="10" fill="#E7E4DA"/>
+      <rect x="19" y="0" width="16" height="10" fill="#E7E4DA"/>
+      <rect x="38" y="0" width="16" height="10" fill="#E7E4DA"/>
+      <rect x="57" y="0" width="16" height="10" fill="#E7E4DA"/>
+      <rect x="76" y="0" width="16" height="10" fill="#E7E4DA"/>
+      <rect x="95" y="0" width="16" height="10" fill="#E7E4DA"/>
+      <rect x="114" y="0" width="16" height="10" fill="#E7E4DA"/>
+      <rect x="133" y="0" width="16" height="10" fill="#E8D9A8"/>
+      <rect x="152" y="0" width="16" height="10" fill="#E7E4DA" fill-opacity="0.18"/>
+      <rect x="171" y="0" width="16" height="10" fill="#E7E4DA" fill-opacity="0.18"/>
+    </g>
+    <rect x="24" y="152" width="110" height="28" rx="2" fill="#E8D9A8"/>
+    <text x="79" y="170" text-anchor="middle" fill="#0C0C0B" font-family="ui-monospace, monospace" font-size="10">[ +1 EP ]</text>
+    <rect x="142" y="152" width="112" height="28" rx="2" fill="#151513" stroke="#E7E4DA"/>
+    <text x="198" y="170" text-anchor="middle" fill="#E7E4DA" font-family="ui-monospace, monospace" font-size="10">[ #E8D9A8 ]</text>
+  </g>
+
+  <!-- BLUEPRINT CARD -->
+  <g transform="translate(600, 0)">
+    <rect x="0" y="0" width="280" height="210" rx="3" fill="#ECEBE6" stroke="#1B1F4B" stroke-opacity="0.3"/>
+    <rect x="14" y="14" width="252" height="182" rx="2" fill="#F6F5F1" stroke="#1B1F4B" stroke-opacity="0.3"/>
+    <rect x="14" y="14" width="252" height="26" fill="#DEDDD6"/>
+    <text x="24" y="31" fill="#1B1F4B" font-family="ui-monospace, monospace" font-size="10" font-weight="700" letter-spacing="1.5">THEME 03 // BLUEPRINT</text>
+    <text x="24" y="64" fill="#1B1F4B" font-family="ui-monospace, monospace" font-size="22" font-weight="700">TUESDAY</text>
+    <text x="24" y="82" fill="#5A5F8A" font-family="ui-monospace, monospace" font-size="10">09.12.26 17:13 · NAVY INK</text>
+    <line x1="24" y1="94" x2="254" y2="94" stroke="#1B1F4B" stroke-opacity="0.3" stroke-dasharray="2 5"/>
+    <text x="24" y="114" fill="#1B1F4B" font-family="ui-monospace, monospace" font-size="11">STEINS;GATE :: EP 24/24</text>
+    <g transform="translate(24, 124)">
+      <rect x="0" y="0" width="16" height="10" fill="#1B1F4B"/>
+      <rect x="19" y="0" width="16" height="10" fill="#1B1F4B"/>
+      <rect x="38" y="0" width="16" height="10" fill="#1B1F4B"/>
+      <rect x="57" y="0" width="16" height="10" fill="#1B1F4B"/>
+      <rect x="76" y="0" width="16" height="10" fill="#1B1F4B"/>
+      <rect x="95" y="0" width="16" height="10" fill="#1B1F4B"/>
+      <rect x="114" y="0" width="16" height="10" fill="#1B1F4B"/>
+      <rect x="133" y="0" width="16" height="10" fill="#1B1F4B"/>
+      <rect x="152" y="0" width="16" height="10" fill="#1B1F4B"/>
+      <rect x="171" y="0" width="16" height="10" fill="#D2461C"/>
+    </g>
+    <rect x="24" y="152" width="110" height="28" rx="2" fill="#1B1F4B"/>
+    <text x="79" y="170" text-anchor="middle" fill="#F6F5F1" font-family="ui-monospace, monospace" font-size="10">[ DONE ]</text>
+    <rect x="142" y="152" width="112" height="28" rx="2" fill="#F6F5F1" stroke="#1B1F4B"/>
+    <text x="198" y="170" text-anchor="middle" fill="#1B1F4B" font-family="ui-monospace, monospace" font-size="10">[ #1B1F4B ]</text>
+  </g>
+</svg>

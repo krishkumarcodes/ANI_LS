@@ -142,3 +142,12 @@ dependencies {
   "ksp"(libs.androidx.room.compiler)
   "ksp"(libs.moshi.kotlin.codegen)
 }
+
+tasks.register<Copy>("archiveStableApk") {
+  dependsOn("assembleDebug")
+  val vName = android.defaultConfig.versionName ?: "1.0.0"
+  from(layout.buildDirectory.file("outputs/apk/debug/app-debug.apk"))
+  into(rootProject.layout.projectDirectory.dir("apk"))
+  rename { "ANI_LS-v${vName}-stable.apk" }
+}
+
