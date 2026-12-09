@@ -646,11 +646,105 @@ private fun AboutTabContent() {
                 ) {
                     AniLsLogoMark(size = 52.dp, blinkCursor = true)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(text = "ANI_LS v1.0", style = type.h1, color = colors.ink)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(text = "ANI_LS v1.0.0", style = type.h1, color = colors.ink)
+                            Box(
+                                modifier = Modifier
+                                    .background(colors.accent, RoundedCornerShape(2.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(text = "STABLE", style = type.microLabel, color = colors.onAccent)
+                            }
+                        }
                         Text(
                             text = "OFFLINE-FIRST LOCAL ANIME LIST & DISCOVERY INSTRUMENT",
                             style = type.microLabel,
                             color = colors.inkDim
+                        )
+                    }
+                }
+            }
+        }
+
+        // Developer Profile Card
+        item {
+            TuiPanel(title = "DEVELOPER PROFILE", heroBrackets = true) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        coil.compose.AsyncImage(
+                            model = "https://avatars.githubusercontent.com/u/300054279?v=4",
+                            contentDescription = "Showden avatar",
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier
+                                .size(54.dp)
+                                .background(colors.surface2, RoundedCornerShape(2.dp))
+                                .border(1.5.dp, colors.ink, RoundedCornerShape(2.dp))
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(text = "SHOWDEN", style = type.h1, color = colors.ink)
+                            Text(text = "@krishkumarcodes", style = type.bodyCompact, color = colors.accent)
+                            Text(
+                                text = "B.Tech CSE | Frontend Dev",
+                                style = type.microLabel,
+                                color = colors.inkDim
+                            )
+                        }
+                    }
+
+                    TuiKVTable(
+                        rows = listOf(
+                            "MAINTAINER" to "Showden (krishkumarcodes)",
+                            "EMAIL" to "krishkumarcodes@gmail.com",
+                            "GITHUB" to "github.com/krishkumarcodes",
+                            "LICENSE" to "MIT License (Open Source)"
+                        )
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        TuiBtn(
+                            label = "GITHUB ↗",
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/krishkumarcodes"))
+                                    )
+                                }
+                            },
+                            variant = TuiBtnVariant.SOLID,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TuiBtn(
+                            label = "REPO ↗",
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/krishkumarcodes/ANI_LS"))
+                                    )
+                                }
+                            },
+                            variant = TuiBtnVariant.OUTLINE,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TuiBtn(
+                            label = "EMAIL ✉",
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:krishkumarcodes@gmail.com"))
+                                    )
+                                }
+                            },
+                            variant = TuiBtnVariant.OUTLINE,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -696,6 +790,7 @@ private fun AboutTabContent() {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     TuiKVTable(
                         rows = listOf(
+                            "APP LICENSE" to "MIT License © 2026 Showden",
                             "TYPOGRAPHY" to "Doto, Geist Mono, DotGothic16, JetBrains/IBM/Space/Martian/Fragment/Silkscreen (SIL OFL 1.1)",
                             "STORAGE" to "100% On-Device (Room SQLite + DataStore)",
                             "PRIVACY" to "Zero Telemetry / No Login / No Backend"
@@ -703,7 +798,7 @@ private fun AboutTabContent() {
                     )
                     TuiDottedDivider()
                     Text(
-                        text = "NOT AFFILIATED WITH ANILIST, MYANIMELIST OR KITSU. NON-COMMERCIAL CLIENT.",
+                        text = "NOT AFFILIATED WITH ANILIST, MYANIMELIST OR KITSU. NON-COMMERCIAL OPEN-SOURCE CLIENT.",
                         style = type.microLabel,
                         color = colors.inkDim
                     )

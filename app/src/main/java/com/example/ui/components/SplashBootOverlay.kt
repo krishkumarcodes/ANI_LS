@@ -74,7 +74,7 @@ fun SplashBootOverlay(
                 }
 
                 Spacer(Modifier.height(6.dp))
-                Text(text = "> ANI_LS v1.0 // BOOTING KERNEL", style = type.bodyCompact, color = ink)
+                Text(text = "> ANI_LS v1.0.0 // BOOTING KERNEL", style = type.bodyCompact, color = ink)
                 Text(text = "> LOADING SOURCES...", style = type.bodyCompact, color = dim)
 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
