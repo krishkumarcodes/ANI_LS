@@ -101,6 +101,8 @@ fun QuickAddStatusSheet(
 @Composable
 fun SourceSwitcherSheet(
     currentSource: AnimeSource,
+    serverHealth: Map<AnimeSource, Boolean?> = emptyMap(),
+    onReping: () -> Unit = {},
     onSelectSource: (AnimeSource) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -111,6 +113,17 @@ fun SourceSwitcherSheet(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AnimeSource.entries.forEach { src ->
                 val active = src == currentSource
+                val health = serverHealth[src]
+                val healthLabel = when (health) {
+                    true -> "[OK]"
+                    false -> "[DEGRADED]"
+                    null -> "[...]"
+                }
+                val healthColor = when (health) {
+                    true -> colors.ok
+                    false -> colors.err
+                    null -> if (active) colors.bg.copy(alpha = 0.7f) else colors.inkDim
+                }
                 val desc = when (src) {
                     AnimeSource.ANILIST -> "GraphQL API • Rich metadata, airing schedules, colors"
                     AnimeSource.JIKAN -> "MyAnimeList v4 REST • MAL ranks, episodes, pictures"
@@ -130,19 +143,27 @@ fun SourceSwitcherSheet(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = "[${src.shortCode}] ${src.displayName}",
                             style = type.h2,
                             color = if (active) colors.bg else colors.ink
                         )
-                        if (active) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = "ACTIVE",
+                                text = healthLabel,
                                 style = type.microLabel,
-                                color = colors.accent
+                                color = healthColor
                             )
+                            if (active) {
+                                Text(
+                                    text = "ACTIVE",
+                                    style = type.microLabel,
+                                    color = colors.accent
+                                )
+                            }
                         }
                     }
                     Text(
@@ -152,6 +173,13 @@ fun SourceSwitcherSheet(
                     )
                 }
             }
+
+            TuiBtn(
+                label = "RE-PING ALL SERVERS",
+                onClick = onReping,
+                variant = TuiBtnVariant.OUTLINE,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

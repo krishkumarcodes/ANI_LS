@@ -113,4 +113,34 @@ class ExampleRobolectricTest {
         assertEquals("Fullmetal Alchemist: Brotherhood", parsed[0].title.romaji)
         assertEquals(9.1, parsed[0].score ?: 0.0, 0.01)
     }
+
+    @Test
+    fun `anime filter distinguishes search query and sort modes`() {
+        val empty = com.example.data.model.AnimeFilter()
+        assertTrue(empty.isEmpty)
+        assertEquals(0, empty.activeCount)
+
+        val queryOnly = com.example.data.model.AnimeFilter(query = "Frieren")
+        assertTrue(!queryOnly.isEmpty)
+        assertEquals(0, queryOnly.activeCount)
+
+        val filtered = com.example.data.model.AnimeFilter(
+            query = "Frieren",
+            format = "TV",
+            genres = listOf("Adventure"),
+            sort = com.example.data.model.SortOption.SCORE
+        )
+        assertTrue(!filtered.isEmpty)
+        assertEquals(3, filtered.activeCount)
+    }
+
+    @Test
+    fun `anime repository health reset initializes unknown state`() {
+        val animeRepo = com.example.data.repository.AnimeRepository(db.apiCacheDao())
+        val initial = animeRepo.serverHealth.value
+        assertEquals(3, initial.size)
+        assertEquals(null, initial[AnimeSource.ANILIST])
+        assertEquals(null, initial[AnimeSource.JIKAN])
+        assertEquals(null, initial[AnimeSource.KITSU])
+    }
 }

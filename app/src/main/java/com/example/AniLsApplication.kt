@@ -36,6 +36,7 @@ class AniLsApplication : Application(), ImageLoaderFactory {
 
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)
+            .okHttpClient { com.example.data.api.NetworkClient.okHttp }
             .memoryCache {
                 MemoryCache.Builder(this)
                     .maxSizePercent(0.20)

@@ -10,6 +10,7 @@ import com.example.data.model.AnimeFilter
 import com.example.data.model.AnimeSource
 import com.example.data.model.SortOption
 import com.example.data.model.ViewMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -17,7 +18,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -52,13 +55,34 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(FindUiState())
     val uiState: StateFlow<FindUiState> = _uiState.asStateFlow()
 
-    private var searchJob: Job? = null
+    private var debounceJob: Job? = null
+    private var searchExecutionJob: Job? = null
+    private var browseJob: Job? = null
+
+    private data class FindPrefsKey(
+        val source: AnimeSource,
+        val showAdult: Boolean,
+        val fallbackChain: Boolean,
+        val defaultViewMode: ViewMode
+    )
 
     init {
         viewModelScope.launch {
-            val s = settingsRepo.settingsFlow.first()
-            _uiState.value = _uiState.value.copy(source = s.primarySource, viewMode = s.defaultViewMode)
-            loadBrowseAndGenres(s.primarySource)
+            settingsRepo.settingsFlow
+                .map { FindPrefsKey(it.primarySource, it.showAdult, it.fallbackChain, it.defaultViewMode) }
+                .distinctUntilChanged()
+                .collect { prefs ->
+                    val prev = _uiState.value
+                    _uiState.value = prev.copy(
+                        source = prefs.source,
+                        viewMode = prefs.defaultViewMode
+                    )
+                    if (prev.filter.isEmpty) {
+                        loadBrowseAndGenres(prefs.source)
+                    } else {
+                        executeSearch(page = 1, append = false, forceRefresh = false)
+                    }
+                }
         }
     }
 
@@ -68,42 +92,95 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun switchSource(source: AnimeSource) {
-        _uiState.value = _uiState.value.copy(source = source)
-        if (_uiState.value.filter.isEmpty) {
-            loadBrowseAndGenres(source)
-        } else {
-            executeSearch(page = 1, append = false)
+        viewModelScope.launch {
+            animeRepo.resetSourceHealth(source)
+            if (settingsRepo.settingsFlow.first().primarySource != source) {
+                settingsRepo.updatePrimarySource(source)
+            } else {
+                _uiState.value = _uiState.value.copy(source = source)
+                if (_uiState.value.filter.isEmpty) {
+                    loadBrowseAndGenres(source)
+                } else {
+                    executeSearch(page = 1, append = false, forceRefresh = false)
+                }
+            }
         }
     }
 
     fun onQueryChange(newQuery: String) {
         val nextFilter = _uiState.value.filter.copy(query = newQuery)
-        _uiState.value = _uiState.value.copy(filter = nextFilter)
-        searchJob?.cancel()
+        _uiState.value = _uiState.value.copy(filter = nextFilter, error = null)
+        debounceJob?.cancel()
         if (nextFilter.isEmpty) {
-            _uiState.value = _uiState.value.copy(results = emptyList(), hasNextPage = false, error = null)
+            searchExecutionJob?.cancel()
+            _uiState.value = _uiState.value.copy(
+                results = emptyList(),
+                hasNextPage = false,
+                loading = false,
+                loadingMore = false,
+                error = null
+            )
+            if (_uiState.value.browseTrending.isEmpty()) {
+                loadBrowseAndGenres(_uiState.value.source)
+            }
             return
         }
-        searchJob = viewModelScope.launch {
-            delay(400)
-            if (newQuery.trim().length >= 2) {
-                libraryRepo.saveRecentSearch(newQuery.trim())
+        debounceJob = viewModelScope.launch {
+            delay(320)
+            val trimmed = newQuery.trim()
+            if (trimmed.length >= 2) {
+                libraryRepo.saveRecentSearch(trimmed)
             }
-            executeSearch(page = 1, append = false)
+            executeSearch(page = 1, append = false, forceRefresh = false)
         }
     }
 
+    fun submitSearch(explicitQuery: String? = null) {
+        debounceJob?.cancel()
+        val targetFilter = if (explicitQuery != null) {
+            _uiState.value.filter.copy(query = explicitQuery)
+        } else {
+            _uiState.value.filter
+        }
+        _uiState.value = _uiState.value.copy(filter = targetFilter, error = null)
+        if (targetFilter.isEmpty) {
+            searchExecutionJob?.cancel()
+            _uiState.value = _uiState.value.copy(
+                results = emptyList(),
+                hasNextPage = false,
+                loading = false,
+                loadingMore = false,
+                error = null
+            )
+            loadBrowseAndGenres(_uiState.value.source)
+            return
+        }
+        val trimmed = targetFilter.query.trim()
+        if (trimmed.length >= 2) {
+            viewModelScope.launch { libraryRepo.saveRecentSearch(trimmed) }
+        }
+        executeSearch(page = 1, append = false, forceRefresh = false)
+    }
+
     fun applyFilter(filter: AnimeFilter) {
-        searchJob?.cancel()
-        _uiState.value = _uiState.value.copy(filter = filter)
+        debounceJob?.cancel()
+        _uiState.value = _uiState.value.copy(filter = filter, error = null)
         if (filter.isEmpty) {
-            _uiState.value = _uiState.value.copy(results = emptyList(), hasNextPage = false, error = null)
+            searchExecutionJob?.cancel()
+            _uiState.value = _uiState.value.copy(
+                results = emptyList(),
+                hasNextPage = false,
+                loading = false,
+                loadingMore = false,
+                error = null
+            )
             loadBrowseAndGenres(_uiState.value.source)
         } else {
-            if (filter.query.isNotBlank()) {
-                viewModelScope.launch { libraryRepo.saveRecentSearch(filter.query.trim()) }
+            val trimmed = filter.query.trim()
+            if (trimmed.length >= 2) {
+                viewModelScope.launch { libraryRepo.saveRecentSearch(trimmed) }
             }
-            executeSearch(page = 1, append = false)
+            executeSearch(page = 1, append = false, forceRefresh = false)
         }
     }
 
@@ -123,34 +200,37 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
     fun loadMore() {
         val cur = _uiState.value
         if (cur.loading || cur.loadingMore || !cur.hasNextPage) return
-        executeSearch(page = cur.page + 1, append = true)
+        executeSearch(page = cur.page + 1, append = true, forceRefresh = false)
     }
 
     fun retry() {
         if (_uiState.value.filter.isEmpty) {
-            loadBrowseAndGenres(_uiState.value.source)
+            loadBrowseAndGenres(_uiState.value.source, forceRefresh = true)
         } else {
-            executeSearch(page = 1, append = false)
+            executeSearch(page = 1, append = false, forceRefresh = true)
         }
     }
 
-    private fun loadBrowseAndGenres(source: AnimeSource) {
-        viewModelScope.launch {
+    private fun loadBrowseAndGenres(source: AnimeSource, forceRefresh: Boolean = false) {
+        browseJob?.cancel()
+        browseJob = viewModelScope.launch {
             val s = settingsRepo.settingsFlow.first()
             val (season, year) = HomeViewModel.currentSeasonAndYear()
             _uiState.value = _uiState.value.copy(loading = true, error = null)
             try {
                 val genresDef = async { animeRepo.getGenres(source) }
                 val trendDef = async {
-                    animeRepo.browse(source, AnimeFilter(sort = SortOption.TRENDING), 1, s.showAdult, s.fallbackChain)
+                    animeRepo.browse(source, AnimeFilter(sort = SortOption.TRENDING), 1, s.showAdult, s.fallbackChain, forceRefresh)
                 }
                 val seaDef = async {
-                    animeRepo.getSeasonal(source, season, year, s.showAdult, s.fallbackChain)
+                    animeRepo.getSeasonal(source, season, year, s.showAdult, s.fallbackChain, forceRefresh)
                 }
                 val topDef = async {
-                    animeRepo.browse(source, AnimeFilter(sort = SortOption.SCORE), 1, s.showAdult, s.fallbackChain)
+                    animeRepo.browse(source, AnimeFilter(sort = SortOption.SCORE), 1, s.showAdult, s.fallbackChain, forceRefresh)
                 }
                 val tr = trendDef.await()
+                val sea = seaDef.await()
+                val top = topDef.await()
                 _uiState.value = _uiState.value.copy(
                     loading = false,
                     actualSource = tr.actualSource,
@@ -158,9 +238,11 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
                     isOfflineCached = tr.isCachedOffline,
                     genres = genresDef.await(),
                     browseTrending = tr.items.take(10),
-                    browseSeasonal = seaDef.await().items.take(10),
-                    browseTop = topDef.await().items.take(10)
+                    browseSeasonal = sea.items.take(10),
+                    browseTop = top.items.take(10)
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: TerminalApiException) {
                 _uiState.value = _uiState.value.copy(loading = false, error = e.terminalMessage)
             } catch (e: Exception) {
@@ -172,11 +254,13 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun executeSearch(page: Int, append: Boolean) {
-        searchJob?.cancel()
-        searchJob = viewModelScope.launch {
+    private fun executeSearch(page: Int, append: Boolean, forceRefresh: Boolean) {
+        searchExecutionJob?.cancel()
+        searchExecutionJob = viewModelScope.launch {
             val s = settingsRepo.settingsFlow.first()
             val cur = _uiState.value
+            val snapshotSource = cur.source
+            val snapshotFilter = cur.filter
             _uiState.value = cur.copy(
                 loading = !append,
                 loadingMore = append,
@@ -184,14 +268,16 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
             )
             try {
                 val res = animeRepo.browse(
-                    source = cur.source,
-                    filter = cur.filter,
+                    source = snapshotSource,
+                    filter = snapshotFilter,
                     page = page,
                     showAdult = s.showAdult,
-                    allowFallback = s.fallbackChain
+                    allowFallback = s.fallbackChain,
+                    forceRefresh = forceRefresh
                 )
-                val merged = if (append) (cur.results + res.items).distinctBy { it.uid } else res.items
-                _uiState.value = _uiState.value.copy(
+                val latest = _uiState.value
+                val merged = if (append) (latest.results + res.items).distinctBy { it.uid } else res.items
+                _uiState.value = latest.copy(
                     loading = false,
                     loadingMore = false,
                     actualSource = res.actualSource,
@@ -202,6 +288,8 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
                     hasNextPage = res.hasNextPage,
                     error = if (res.isCachedOffline) "ERR NET // OFFLINE // SHOWING CACHED DATA" else null
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: TerminalApiException) {
                 _uiState.value = _uiState.value.copy(
                     loading = false,
@@ -209,7 +297,6 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
                     error = e.terminalMessage
                 )
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
                 _uiState.value = _uiState.value.copy(
                     loading = false,
                     loadingMore = false,

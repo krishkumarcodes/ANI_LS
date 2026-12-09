@@ -14,6 +14,9 @@ import com.example.data.model.ExternalLinkItem
 import com.example.data.model.NextEpisodeInfo
 import com.example.data.model.PageResult
 import com.example.data.model.SortOption
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.random.Random
@@ -52,8 +55,11 @@ object AniListProvider {
         return try {
             val q = """query { Page(page: 1, perPage: 1) { media(type: ANIME) { id } } }"""
             val payload = JSONObject().put("query", q).toString()
-            NetworkClient.postJson(ENDPOINT, payload, maxRetries = 0)
-            true
+            val raw = NetworkClient.postJson(ENDPOINT, payload, maxRetries = 0, fastPing = true)
+            val root = JSONObject(raw)
+            root.optJSONObject("data") != null
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             false
         }
@@ -69,7 +75,8 @@ object AniListProvider {
             .put("page", page)
             .put("perPage", perPage)
         if (!showAdult) vars.put("isAdult", false)
-        if (filter.query.isNotBlank()) vars.put("search", filter.query.trim())
+        val trimmedQuery = filter.query.trim()
+        if (trimmedQuery.isNotBlank()) vars.put("search", trimmedQuery)
         filter.format?.let { vars.put("formatIn", JSONArray().put(mapFormat(it))) }
         filter.status?.let { vars.put("status", mapStatus(it)) }
         filter.season?.let { vars.put("season", it.uppercase()) }
@@ -78,10 +85,10 @@ object AniListProvider {
             vars.put("genreIn", JSONArray(filter.genres))
         }
         if (filter.minScore > 0) {
-            vars.put("minScore", filter.minScore * 10)
+            vars.put("minScore", ((filter.minScore * 10) - 1).coerceIn(0, 99))
         }
         val sortValue = when (filter.sort) {
-            SortOption.TRENDING -> if (filter.query.isNotBlank()) "SEARCH_MATCH" else "TRENDING_DESC"
+            SortOption.TRENDING -> if (trimmedQuery.isNotBlank()) "SEARCH_MATCH" else "TRENDING_DESC"
             SortOption.POPULARITY -> "POPULARITY_DESC"
             SortOption.SCORE -> "SCORE_DESC"
             SortOption.NEWEST -> "START_DATE_DESC"
@@ -125,7 +132,7 @@ object AniListProvider {
 
         val payload = JSONObject().put("query", query).put("variables", vars).toString()
         val raw = NetworkClient.postJson(ENDPOINT, payload)
-        return parsePageMedia(raw)
+        return withContext(Dispatchers.Default) { parsePageMedia(raw) }
     }
 
     suspend fun getDetail(id: Int): Anime {
@@ -148,7 +155,7 @@ object AniListProvider {
                 }
                 recommendations(perPage: 10, sort: RATING_DESC) {
                   nodes {
-                    mediaRecommendation { id title { romaji english } coverImage { large } averageScore }
+                    mediaRecommendation { id type title { romaji english } coverImage { large } averageScore }
                   }
                 }
                 staff(perPage: 8) {
@@ -160,8 +167,12 @@ object AniListProvider {
         val vars = JSONObject().put("id", id)
         val payload = JSONObject().put("query", query).put("variables", vars).toString()
         val raw = NetworkClient.postJson(ENDPOINT, payload)
-        val media = JSONObject(raw).getJSONObject("data").getJSONObject("Media")
-        return parseMedia(media)
+        return withContext(Dispatchers.Default) {
+            val data = extractDataObject(raw)
+            val media = data.optJSONObject("Media")
+                ?: throw TerminalApiException(404, "ERR 404 // ANIME NOT FOUND ON ANILIST")
+            parseMedia(media)
+        }
     }
 
     suspend fun getAiringSchedule(startEpochSec: Long, endEpochSec: Long): List<AiringScheduleItem> {
@@ -198,21 +209,25 @@ object AniListProvider {
                 .put("page", page)
             val payload = JSONObject().put("query", query).put("variables", vars).toString()
             val raw = NetworkClient.postJson(ENDPOINT, payload)
-            val pageObj = JSONObject(raw).getJSONObject("data").getJSONObject("Page")
-            val arr = pageObj.optJSONArray("airingSchedules") ?: JSONArray()
-            for (i in 0 until arr.length()) {
-                val item = arr.getJSONObject(i)
-                val media = item.optJSONObject("media") ?: continue
-                if (media.optBoolean("isAdult", false)) continue
-                results.add(
-                    AiringScheduleItem(
-                        anime = parseMedia(media),
-                        episode = item.optInt("episode", 1),
-                        airingAtSeconds = item.optLong("airingAt", 0L)
+            val hasNext = withContext(Dispatchers.Default) {
+                val data = extractDataObject(raw)
+                val pageObj = data.optJSONObject("Page")
+                    ?: throw TerminalApiException(500, "ERR AL // INVALID SCHEDULE PAYLOAD")
+                val arr = pageObj.optJSONArray("airingSchedules") ?: JSONArray()
+                for (i in 0 until arr.length()) {
+                    val item = arr.getJSONObject(i)
+                    val media = item.optJSONObject("media") ?: continue
+                    if (media.optBoolean("isAdult", false)) continue
+                    results.add(
+                        AiringScheduleItem(
+                            anime = parseMedia(media),
+                            episode = item.optInt("episode", 1),
+                            airingAtSeconds = item.optLong("airingAt", 0L)
+                        )
                     )
-                )
+                }
+                pageObj.optJSONObject("pageInfo")?.optBoolean("hasNextPage", false) == true
             }
-            val hasNext = pageObj.optJSONObject("pageInfo")?.optBoolean("hasNextPage", false) == true
             if (!hasNext) break
         }
         return results
@@ -222,11 +237,13 @@ object AniListProvider {
         val query = """query { GenreCollection }"""
         val payload = JSONObject().put("query", query).toString()
         val raw = NetworkClient.postJson(ENDPOINT, payload)
-        val arr = JSONObject(raw).getJSONObject("data").optJSONArray("GenreCollection") ?: JSONArray()
-        return buildList {
-            for (i in 0 until arr.length()) {
-                val g = arr.optString(i)
-                if (g.isNotBlank() && g != "Hentai") add(g)
+        return withContext(Dispatchers.Default) {
+            val arr = extractDataObject(raw).optJSONArray("GenreCollection") ?: JSONArray()
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val g = arr.optString(i)
+                    if (g.isNotBlank() && g != "Hentai") add(g)
+                }
             }
         }
     }
@@ -242,11 +259,27 @@ object AniListProvider {
         return res.items.randomOrNull()
     }
 
+    private fun extractDataObject(raw: String): JSONObject {
+        val root = JSONObject(raw)
+        val errors = root.optJSONArray("errors")
+        if (errors != null && errors.length() > 0) {
+            val firstMsg = errors.optJSONObject(0)?.optString("message").orEmpty()
+            val status = errors.optJSONObject(0)?.optInt("status", 400) ?: 400
+            if (root.isNull("data") || root.optJSONObject("data") == null) {
+                throw TerminalApiException(status, "ERR AL // ${firstMsg.take(44).ifBlank { "GRAPHQL ERROR" }}")
+            }
+        }
+        return root.optJSONObject("data")
+            ?: throw TerminalApiException(500, "ERR AL // EMPTY GRAPHQL RESPONSE")
+    }
+
     private fun parsePageMedia(raw: String): PageResult<Anime> {
-        val pageObj = JSONObject(raw).getJSONObject("data").getJSONObject("Page")
+        val data = extractDataObject(raw)
+        val pageObj = data.optJSONObject("Page")
+            ?: throw TerminalApiException(500, "ERR AL // MISSING PAGE DATA")
         val hasNext = pageObj.optJSONObject("pageInfo")?.optBoolean("hasNextPage", false) == true
         val arr = pageObj.optJSONArray("media") ?: JSONArray()
-        val list = buildList {
+        val list = buildList(arr.length()) {
             for (i in 0 until arr.length()) {
                 add(parseMedia(arr.getJSONObject(i)))
             }
@@ -327,7 +360,7 @@ object AniListProvider {
                 val node = edge.optJSONObject("node") ?: continue
                 if (node.optString("type") != "ANIME") continue
                 val nTitle = node.optJSONObject("title")?.optString("romaji")
-                    ?.takeIf { it.isNotBlank() }
+                    ?.takeIf { it.isNotBlank() && it != "null" }
                     ?: node.optJSONObject("title")?.optString("english").orEmpty()
                 add(
                     AnimeRelation(
@@ -336,7 +369,7 @@ object AniListProvider {
                         source = AnimeSource.ANILIST,
                         title = nTitle,
                         coverUrl = node.optJSONObject("coverImage")?.optString("medium"),
-                        format = node.optString("format").takeIf { it.isNotBlank() }
+                        format = node.optString("format").takeIf { it.isNotBlank() && it != "null" }
                     )
                 )
             }
@@ -346,8 +379,10 @@ object AniListProvider {
         val recs = buildList {
             for (i in 0 until recNodes.length()) {
                 val mr = recNodes.getJSONObject(i).optJSONObject("mediaRecommendation") ?: continue
+                val typeStr = mr.optString("type", "ANIME")
+                if (typeStr.isNotBlank() && typeStr != "ANIME") continue
                 val rTitle = mr.optJSONObject("title")?.optString("romaji")
-                    ?.takeIf { it.isNotBlank() }
+                    ?.takeIf { it.isNotBlank() && it != "null" }
                     ?: mr.optJSONObject("title")?.optString("english").orEmpty()
                 add(
                     AnimeRecommendation(

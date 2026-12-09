@@ -7,10 +7,14 @@ import com.example.AniLsApplication
 import com.example.data.api.TerminalApiException
 import com.example.data.model.AiringScheduleItem
 import com.example.data.model.AnimeSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
@@ -50,8 +54,18 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
     private val _uiState = MutableStateFlow(CalendarUiState())
     val uiState: StateFlow<CalendarUiState> = _uiState.asStateFlow()
 
+    private var loadJob: Job? = null
+
     init {
-        loadWeek(0, forceRefresh = false)
+        viewModelScope.launch {
+            settingsRepo.settingsFlow
+                .map { (if (it.primarySource == AnimeSource.JIKAN) AnimeSource.JIKAN else AnimeSource.ANILIST) to it.fallbackChain }
+                .distinctUntilChanged()
+                .collect { (src, _) ->
+                    _uiState.value = _uiState.value.copy(source = src)
+                    loadWeek(_uiState.value.weekOffset, forceRefresh = false)
+                }
+        }
     }
 
     fun selectDay(index: Int) {
@@ -66,7 +80,9 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun switchSource(source: AnimeSource) {
-        _uiState.value = _uiState.value.copy(source = source)
+        val target = if (source == AnimeSource.JIKAN) AnimeSource.JIKAN else AnimeSource.ANILIST
+        animeRepo.resetSourceHealth(target)
+        _uiState.value = _uiState.value.copy(source = target)
         loadWeek(_uiState.value.weekOffset, forceRefresh = false)
     }
 
@@ -79,7 +95,8 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun loadWeek(weekOffset: Int, forceRefresh: Boolean) {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             val settings = settingsRepo.settingsFlow.first()
             val src = _uiState.value.source
             val mondayCal = Calendar.getInstance().apply {
@@ -127,6 +144,8 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
                     isOfflineCached = isCached,
                     error = if (isCached) "ERR NET // OFFLINE // SHOWING CACHED SCHEDULE" else null
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: TerminalApiException) {
                 _uiState.value = _uiState.value.copy(
                     loading = false,

@@ -10,11 +10,15 @@ import com.example.data.model.Anime
 import com.example.data.model.AnimeFilter
 import com.example.data.model.AnimeSource
 import com.example.data.model.SortOption
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
@@ -42,12 +46,34 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
+    private var loadJob: Job? = null
+
+    private data class HomePrefsKey(
+        val source: AnimeSource,
+        val showAdult: Boolean,
+        val fallbackChain: Boolean
+    )
+
     init {
-        loadHome(forceRefresh = false)
+        viewModelScope.launch {
+            settingsRepo.settingsFlow
+                .map { HomePrefsKey(it.primarySource, it.showAdult, it.fallbackChain) }
+                .distinctUntilChanged()
+                .collect { prefs ->
+                    loadHome(sourceOverride = prefs.source, forceRefresh = false)
+                }
+        }
     }
 
     fun switchSource(source: AnimeSource) {
-        loadHome(sourceOverride = source, forceRefresh = false)
+        viewModelScope.launch {
+            animeRepo.resetSourceHealth(source)
+            if (settingsRepo.settingsFlow.first().primarySource != source) {
+                settingsRepo.updatePrimarySource(source)
+            } else {
+                loadHome(sourceOverride = source, forceRefresh = false)
+            }
+        }
     }
 
     fun refresh() {
@@ -55,12 +81,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadHome(sourceOverride: AnimeSource? = null, forceRefresh: Boolean = false) {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             val settings = settingsRepo.settingsFlow.first()
             val src = sourceOverride ?: settings.primarySource
             val (season, year) = currentSeasonAndYear()
+            val sourceChanged = _uiState.value.activeSource != src
             _uiState.value = _uiState.value.copy(
-                loading = !forceRefresh && _uiState.value.trending.isEmpty(),
+                loading = (!forceRefresh && _uiState.value.trending.isEmpty()) || sourceChanged,
                 refreshing = forceRefresh,
                 activeSource = src,
                 seasonLabel = "$season $year",
@@ -72,6 +100,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     set(Calendar.HOUR_OF_DAY, 0)
                     set(Calendar.MINUTE, 0)
                     set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
                 }.timeInMillis / 1000L
                 val calEnd = calStart + 86400L
                 val weekdayName = when (Calendar.getInstance().get(Calendar.DAY_OF_WEEK)) {
@@ -125,7 +154,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 val schedDef = async {
-                    runCatching {
+                    try {
                         animeRepo.getWeeklySchedule(
                             src,
                             calStart,
@@ -134,7 +163,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                             allowFallback = settings.fallbackChain,
                             forceRefresh = forceRefresh
                         )
-                    }.getOrNull()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
                 }
 
                 val tr = trendingDef.await()
@@ -156,6 +189,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     mostPopular = pop.items.take(5),
                     airingToday = sched?.first?.take(8).orEmpty()
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: TerminalApiException) {
                 _uiState.value = _uiState.value.copy(
                     loading = false,
@@ -175,7 +210,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     companion object {
         fun currentSeasonAndYear(): Pair<String, Int> {
             val cal = Calendar.getInstance()
-            val month = cal.get(Calendar.MONTH) // 0..11
+            val month = cal.get(Calendar.MONTH)
             val year = cal.get(Calendar.YEAR)
             val season = when (month) {
                 0, 1, 2 -> "WINTER"

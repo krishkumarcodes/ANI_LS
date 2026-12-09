@@ -13,8 +13,8 @@
   <a href="https://github.com/krishkumarcodes/ANI_LS/releases/latest">
     <img src="https://img.shields.io/github/v/release/krishkumarcodes/ANI_LS?label=STABLE%20RELEASE&color=D2461C&labelColor=0E0E0C&style=for-the-badge" alt="Latest Release" />
   </a>
-  <a href="https://github.com/krishkumarcodes/ANI_LS/releases/download/v1.0.0/ANI_LS-v1.0.0-stable.apk">
-    <img src="https://img.shields.io/badge/DOWNLOAD-APK%20v1.0.0-2F6B3A?style=for-the-badge&logo=android&logoColor=white&labelColor=0E0E0C" alt="Download APK" />
+  <a href="https://github.com/krishkumarcodes/ANI_LS/releases/download/v1.0.1/ANI_LS-v1.0.1-stable.apk">
+    <img src="https://img.shields.io/badge/DOWNLOAD-APK%20v1.0.1-2F6B3A?style=for-the-badge&logo=android&logoColor=white&labelColor=0E0E0C" alt="Download APK" />
   </a>
   <a href="./LICENSE">
     <img src="https://img.shields.io/github/license/krishkumarcodes/ANI_LS?label=LICENSE&color=1A1A17&labelColor=E4E0D3&style=for-the-badge" alt="MIT License" />
@@ -67,11 +67,11 @@
     <td align="center" width="320">
       <br/>
       <strong>LATEST STABLE BUILD</strong><br/>
-      <code>v1.0.0</code> · Android 7.0+ (API 24–36)<br/><br/>
-      <a href="https://github.com/krishkumarcodes/ANI_LS/releases/download/v1.0.0/ANI_LS-v1.0.0-stable.apk">
-        <img src="https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20STABLE%20APK-v1.0.0%20(~20%20MB)-D2461C?style=for-the-badge&labelColor=0E0E0C" alt="Download Stable APK v1.0.0" />
+      <code>v1.0.1</code> · Android 7.0+ (API 24–36)<br/><br/>
+      <a href="https://github.com/krishkumarcodes/ANI_LS/releases/download/v1.0.1/ANI_LS-v1.0.1-stable.apk">
+        <img src="https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20STABLE%20APK-v1.0.1%20(~20%20MB)-D2461C?style=for-the-badge&labelColor=0E0E0C" alt="Download Stable APK v1.0.1" />
       </a><br/><br/>
-      <a href="./apk/ANI_LS-v1.0.0-stable.apk">Direct Repo APK (<code>apk/ANI_LS-v1.0.0-stable.apk</code>)</a> · <a href="./CHANGELOG.md">Changelog</a>
+      <a href="./apk/ANI_LS-v1.0.1-stable.apk">Direct Repo APK (<code>apk/ANI_LS-v1.0.1-stable.apk</code>)</a> · <a href="./CHANGELOG.md">Changelog</a>
       <br/><br/>
     </td>
     <td width="460">
@@ -87,10 +87,16 @@
         </thead>
         <tbody>
           <tr>
-            <td><code>v1.0.0</code></td>
+            <td><code>v1.0.1</code></td>
             <td><strong><code>STABLE</code></strong></td>
+            <td><a href="./apk/ANI_LS-v1.0.1-stable.apk"><code>ANI_LS-v1.0.1-stable.apk</code></a></td>
+            <td><a href="./CHANGELOG.md#101--2026-12-09-stable">Server &amp; Search Fixes</a></td>
+          </tr>
+          <tr>
+            <td><code>v1.0.0</code></td>
+            <td><code>ARCHIVED</code></td>
             <td><a href="./apk/ANI_LS-v1.0.0-stable.apk"><code>ANI_LS-v1.0.0-stable.apk</code></a></td>
-            <td><a href="./CHANGELOG.md#100--2026-12-09-stable">Release Notes</a></td>
+            <td><a href="./CHANGELOG.md#100--2026-12-09-archived">Initial Release</a></td>
           </tr>
         </tbody>
       </table>

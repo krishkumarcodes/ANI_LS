@@ -5,7 +5,17 @@ Every release produces a preserved, versioned APK under [`apk/`](./apk) and on [
 
 ---
 
-## [1.0.0] — 2026-12-09 `[STABLE]`
+## [1.0.1] — 2026-12-09 `[STABLE]`
+**Artifact:** `apk/ANI_LS-v1.0.1-stable.apk` (`versionCode: 2`, `20M`, SHA-256: `41d660ef412a9f39575a2bfb3b3f3f6087700934d5067b02b3b2b5c53e898972`)
+
+### Fixed & Optimized
+- **Multi-Server Reliability (`[AL]` AniList, `[MAL]` Jikan, `[KT]` Kitsu):** Added a 45-second per-source circuit breaker with live health badges & instant re-ping (`SourceSwitcherSheet` & `SYS`), fixed GraphQL error parsing on AniList, eliminated mutex blocking in `JikanProvider` throttling & parallelized detail fetches, and fixed Kitsu genre slug normalization (`slice-of-life`, `science-fiction`), adult/score filtering, and lightweight sideloading (`<0.5s` details).
+- **Search & Source Synchronization:** Fixed debounce self-cancellation on query updates, added IME keyboard `Search` action + `[GO]` button + summary/reset strip, preserved native relevance ranking for trending search queries, synced active source changes across `HOM`/`FND`/`CAL`, and fixed infinite scroll triggers.
+- **Performance & Caching:** Added deterministic filter cache keys, bounded L1 `LruCache` over Room L2 storage, fast 3.5s/4.5s probe client, shared OkHttp `ConnectionPool` across API calls & Coil poster caching, and `Dispatchers.Default` JSON parsing.
+
+---
+
+## [1.0.0] — 2026-12-09 `[ARCHIVED]`
 **Artifact:** `apk/ANI_LS-v1.0.0-stable.apk` (`versionCode: 1`)
 
 ### Added

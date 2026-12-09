@@ -137,6 +137,7 @@ private fun AniLsRootShell(appViewModel: AppViewModel) {
     val sourceSheetOpen by appViewModel.sourceSheetOpen.collectAsStateWithLifecycle()
     val cmdBarOpen by appViewModel.cmdBarOpen.collectAsStateWithLifecycle()
     val helpOutput by appViewModel.helpOutput.collectAsStateWithLifecycle()
+    val serverHealth by appViewModel.serverHealth.collectAsStateWithLifecycle()
 
     var pendingSearchQuery by remember { mutableStateOf<String?>(null) }
     var pendingGenreFilter by remember { mutableStateOf<String?>(null) }
@@ -542,6 +543,8 @@ private fun AniLsRootShell(appViewModel: AppViewModel) {
         if (sourceSheetOpen) {
             SourceSwitcherSheet(
                 currentSource = settings.primarySource,
+                serverHealth = serverHealth,
+                onReping = { appViewModel.repingSources() },
                 onSelectSource = { appViewModel.setPrimarySource(it) },
                 onDismiss = { appViewModel.setSourceSheetOpen(false) }
             )

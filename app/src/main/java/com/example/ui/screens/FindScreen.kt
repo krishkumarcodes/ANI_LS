@@ -24,6 +24,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,7 +39,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -77,11 +81,12 @@ fun FindScreen(
     val state by findViewModel.uiState.collectAsStateWithLifecycle()
     val recentSearches by findViewModel.recentSearches.collectAsStateWithLifecycle()
     val libraryMap by appViewModel.libraryMap.collectAsStateWithLifecycle()
+    val focusManager = LocalFocusManager.current
     var filterSheetOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(initialQuery, initialGenre, initialSeasonPreset) {
         if (!initialQuery.isNullOrBlank()) {
-            findViewModel.onQueryChange(initialQuery)
+            findViewModel.submitSearch(initialQuery)
             onConsumedPreset()
         } else if (!initialGenre.isNullOrBlank()) {
             findViewModel.applyGenrePreset(initialGenre)
@@ -100,8 +105,8 @@ fun FindScreen(
             total > 0 && lastVisible >= total - 3
         }
     }
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore && state.hasNextPage && !state.filter.isEmpty) {
+    LaunchedEffect(shouldLoadMore, state.page, state.hasNextPage, state.loading, state.loadingMore) {
+        if (shouldLoadMore && state.hasNextPage && !state.loading && !state.loadingMore && !state.filter.isEmpty) {
             findViewModel.loadMore()
         }
     }
@@ -132,6 +137,13 @@ fun FindScreen(
                     singleLine = true,
                     textStyle = type.body.copy(color = colors.ink),
                     cursorBrush = SolidColor(colors.accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            findViewModel.submitSearch()
+                            focusManager.clearFocus()
+                        }
+                    ),
                     decorationBox = { inner ->
                         if (state.filter.query.isEmpty()) {
                             Text(
@@ -146,6 +158,20 @@ fun FindScreen(
                         .weight(1f)
                         .testTag("find_search_input")
                 )
+                if (state.filter.query.isNotBlank()) {
+                    Text(
+                        text = "[GO]",
+                        style = type.microLabel,
+                        color = colors.accent,
+                        modifier = Modifier
+                            .clickable {
+                                findViewModel.submitSearch()
+                                focusManager.clearFocus()
+                            }
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                            .testTag("find_search_submit")
+                    )
+                }
                 if (state.filter.query.isNotEmpty()) {
                     Text(
                         text = "[✕]",
@@ -153,7 +179,8 @@ fun FindScreen(
                         color = colors.inkDim,
                         modifier = Modifier
                             .clickable { findViewModel.onQueryChange("") }
-                            .padding(2.dp)
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                            .testTag("find_search_clear")
                     )
                 }
             }
@@ -205,7 +232,7 @@ fun FindScreen(
                     recentSearches.forEach { q ->
                         TuiChip(
                             label = q,
-                            onClick = { findViewModel.onQueryChange(q) }
+                            onClick = { findViewModel.submitSearch(q) }
                         )
                     }
                     Text(
@@ -325,6 +352,29 @@ fun FindScreen(
                 }
             } else {
                 // RESULTS MODE
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (state.loading) {
+                                "QUERYING ${state.source.shortCode}…"
+                            } else {
+                                "RESULTS: ${state.results.size}${if (state.hasNextPage) "+" else ""} // SRC: ${state.actualSource.shortCode}"
+                            },
+                            style = type.microLabel,
+                            color = colors.inkDim
+                        )
+                        Text(
+                            text = "[ RESET ]",
+                            style = type.microLabel,
+                            color = colors.accent,
+                            modifier = Modifier.clickable { findViewModel.applyFilter(AnimeFilter()) }
+                        )
+                    }
+                }
                 if (state.loading) {
                     items(4) { TuiSkeletonBlock(height = 96.dp) }
                 } else if (state.results.isEmpty()) {

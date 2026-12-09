@@ -69,6 +69,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val activityHeatmap: StateFlow<Map<String, Int>> = libraryRepo.activityHeatmapFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
+    val serverHealth: StateFlow<Map<AnimeSource, Boolean?>> = animeRepo.serverHealth
+
     private val _bootState = MutableStateFlow(BootState())
     val bootState: StateFlow<BootState> = _bootState.asStateFlow()
 
@@ -104,10 +106,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 sourceStatus = statusMap,
                 ready = true
             )
-            delay(520)
+            delay(420)
             _bootState.value = _bootState.value.copy(progressSegments = 20)
-            delay(320)
+            delay(260)
             _bootState.value = _bootState.value.copy(visible = false)
+        }
+    }
+
+    fun repingSources() {
+        viewModelScope.launch {
+            showToast("PINGING AL / MAL / KT…")
+            val statusMap = animeRepo.pingAllSources()
+            val upList = statusMap.entries.filter { it.value }.joinToString(",") { it.key.shortCode }
+            showToast(if (upList.isNotBlank()) "ONLINE: $upList" else "ERR // ALL SERVERS UNREACHABLE")
         }
     }
 
@@ -229,6 +240,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setFontSize(scale: FontSizeScale) = viewModelScope.launch { settingsRepo.updateFontSize(scale) }
     fun setTitleLang(lang: TitleLanguage) = viewModelScope.launch { settingsRepo.updateTitleLang(lang) }
     fun setPrimarySource(source: AnimeSource) = viewModelScope.launch {
+        animeRepo.resetSourceHealth(source)
         settingsRepo.updatePrimarySource(source)
         showToast("SRC → ${source.displayName}")
     }

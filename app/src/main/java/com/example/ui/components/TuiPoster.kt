@@ -141,8 +141,8 @@ fun TuiPosterImage(
             TuiBlockSpinner(color = colors.ink)
         } else if (state is AsyncImagePainter.State.Success) {
             // Subtle halftone/dot overlay
-            val dotAlpha = if (posterFx == PosterFxMode.MONO_DITHER) 0.18f else 0.08f
-            val dotStep = if (posterFx == PosterFxMode.MONO_DITHER) 4.dp else 5.dp
+            val dotAlpha = if (posterFx == PosterFxMode.MONO_DITHER) 0.18f else 0.07f
+            val dotStep = if (posterFx == PosterFxMode.MONO_DITHER) 4.dp else 6.dp
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val step = dotStep.toPx()
                 val dotColor = colors.ink.copy(alpha = dotAlpha)

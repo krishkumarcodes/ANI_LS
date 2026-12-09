@@ -428,13 +428,34 @@ private fun SettingsTabContent(
 
         // Data Source & Language
         item {
+            val serverHealth by appViewModel.serverHealth.collectAsStateWithLifecycle()
             TuiPanel(title = "SOURCES & LANGUAGE") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(text = "PRIMARY SOURCE", style = type.microLabel, color = colors.inkDim)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(text = "PRIMARY SOURCE", style = type.microLabel, color = colors.inkDim)
+                        Text(
+                            text = "[ RE-PING ]",
+                            style = type.microLabel,
+                            color = colors.accent,
+                            modifier = Modifier.clickable { appViewModel.repingSources() }
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         AnimeSource.entries.forEach { src ->
+                            val healthTag = when (serverHealth[src]) {
+                                true -> "OK"
+                                false -> "ERR"
+                                null -> "…"
+                            }
                             TuiChip(
-                                label = "${src.shortCode} // ${src.displayName}",
+                                label = "${src.shortCode} // $healthTag",
                                 selected = settings.primarySource == src,
                                 onClick = { appViewModel.setPrimarySource(src) }
                             )
@@ -650,7 +671,7 @@ private fun AboutTabContent() {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(text = "ANI_LS v1.0.0", style = type.h1, color = colors.ink)
+                            Text(text = "ANI_LS v${com.example.BuildConfig.VERSION_NAME}", style = type.h1, color = colors.ink)
                             Box(
                                 modifier = Modifier
                                     .background(colors.accent, RoundedCornerShape(2.dp))

@@ -55,8 +55,10 @@ entry = (
 )
 if marker in content:
     head, tail = content.split(marker, 1)
+    tail = tail.replace("`[STABLE]`", "`[ARCHIVED]`")
     updated = head + marker + entry + tail
 else:
+    content = content.replace("`[STABLE]`", "`[ARCHIVED]`")
     updated = content + "\n" + entry
 with open("CHANGELOG.md", "w", encoding="utf-8") as f:
     f.write(updated)
