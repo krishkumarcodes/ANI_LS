@@ -528,6 +528,38 @@ fun TuiErrorBanner(
 }
 
 @Composable
+fun TuiSafeErrorCard(
+    panelTitle: String,
+    message: String = "PANEL FAILED",
+    onRetry: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val colors = TuiTheme.colors
+    val type = TuiTheme.type
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(colors.surface, RoundedCornerShape(2.dp))
+            .border(1.dp, colors.err, RoundedCornerShape(2.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = "ERR // ${panelTitle.uppercase()} // ${message.uppercase()}",
+            style = type.microLabel,
+            color = colors.err
+        )
+        if (onRetry != null) {
+            TuiBtn(
+                label = "RETRY",
+                onClick = onRetry,
+                variant = TuiBtnVariant.OUTLINE
+            )
+        }
+    }
+}
+
+@Composable
 fun TuiToastBanner(
     message: String?,
     undoLabel: String? = null,

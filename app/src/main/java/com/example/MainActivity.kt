@@ -52,6 +52,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -111,8 +112,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             val appViewModel: AppViewModel = viewModel()
             val settings by appViewModel.settings.collectAsStateWithLifecycle()
+            val networkStatus by appViewModel.networkStatus.collectAsStateWithLifecycle()
 
-            AniLsTheme(settings = settings) {
+            AniLsTheme(settings = settings, networkStatus = networkStatus) {
                 AniLsRootShell(appViewModel = appViewModel)
             }
         }
@@ -208,12 +210,16 @@ private fun AniLsRootShell(appViewModel: AppViewModel) {
         }
     }
 
-    // Live clock in top bar
+    // Live clock in top bar (paused when app is backgrounded)
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(30_000L)
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             nowMs = System.currentTimeMillis()
+            while (true) {
+                delay(30_000L)
+                nowMs = System.currentTimeMillis()
+            }
         }
     }
     val clockStr = remember(nowMs) {
@@ -329,20 +335,41 @@ private fun AniLsRootShell(appViewModel: AppViewModel) {
 
                     TuiDottedDivider()
 
+                    val netStatus = TuiTheme.network
+                    val saverActive = TuiTheme.isDataSaverActive
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = clockStr,
                             style = type.microLabel,
                             color = colors.inkDim
                         )
-                        Text(
-                            text = "LIB:${libraryMap.size.toString().padStart(2, '0')} :: ${settings.posterFx.label}",
-                            style = type.microLabel,
-                            color = colors.inkDim
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (!netStatus.isOnline) {
+                                Text(
+                                    text = "[OFFLINE]",
+                                    style = type.microLabel,
+                                    color = colors.err
+                                )
+                            } else if (saverActive) {
+                                Text(
+                                    text = "[SAVER]",
+                                    style = type.microLabel,
+                                    color = colors.warn
+                                )
+                            }
+                            Text(
+                                text = "LIB:${libraryMap.size.toString().padStart(2, '0')} :: ${settings.posterFx.label}",
+                                style = type.microLabel,
+                                color = colors.inkDim
+                            )
+                        }
                     }
                 }
 

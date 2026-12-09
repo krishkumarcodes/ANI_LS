@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.provider.Settings
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -22,6 +23,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.TuiTheme
@@ -34,10 +36,22 @@ fun TuiCanvasScaffoldBackground(
 ) {
     val colors = TuiTheme.colors
     val settings = TuiTheme.settings
-    val noisePoints = remember {
-        val rng = Random(1337)
-        List(1800) {
-            Triple(rng.nextFloat(), rng.nextFloat(), rng.nextFloat())
+    val dataSaverActive = TuiTheme.isDataSaverActive
+    val context = LocalContext.current
+    val reducedMotion = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
+    }
+    val renderGrain = settings.grainEnabled && !dataSaverActive && !reducedMotion
+
+    val noisePoints = remember(renderGrain) {
+        if (!renderGrain) emptyList()
+        else {
+            val rng = Random(1337)
+            List(1200) {
+                Triple(rng.nextFloat(), rng.nextFloat(), rng.nextFloat())
+            }
         }
     }
 
@@ -73,8 +87,8 @@ fun TuiCanvasScaffoldBackground(
 
         content()
 
-        // Optional subtle film grain overlay (non-interactive)
-        if (settings.grainEnabled) {
+        // Optional subtle film grain overlay (auto-disabled in Data Saver or reduced motion)
+        if (renderGrain && noisePoints.isNotEmpty()) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val alphaBase = if (colors.isDark) 0.055f else 0.045f
                 noisePoints.forEach { (nx, ny, shade) ->
@@ -93,7 +107,7 @@ fun TuiCanvasScaffoldBackground(
         }
 
         // Optional subtle scanlines overlay (non-interactive)
-        if (settings.scanlinesEnabled) {
+        if (settings.scanlinesEnabled && !reducedMotion) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val gap = 4.dp.toPx()
                 val lineColor = colors.ink.copy(alpha = 0.045f)
@@ -141,16 +155,12 @@ fun Modifier.tuiCornerBrackets(
     val stroke = strokeWidth.toPx()
     val w = size.width
     val h = size.height
-    // Top-left
     drawLine(color, Offset(0f, 0f), Offset(arm, 0f), stroke)
     drawLine(color, Offset(0f, 0f), Offset(0f, arm), stroke)
-    // Top-right
     drawLine(color, Offset(w - arm, 0f), Offset(w, 0f), stroke)
     drawLine(color, Offset(w, 0f), Offset(w, arm), stroke)
-    // Bottom-left
     drawLine(color, Offset(0f, h), Offset(arm, h), stroke)
     drawLine(color, Offset(0f, h - arm), Offset(0f, h), stroke)
-    // Bottom-right
     drawLine(color, Offset(w - arm, h), Offset(w, h), stroke)
     drawLine(color, Offset(w, h - arm), Offset(w, h), stroke)
 }
@@ -191,13 +201,11 @@ fun AniLsLogoMark(
 
     Canvas(modifier = modifier.size(size)) {
         val u = this.size.width / 128f
-        // Rounded tile background
         drawRoundRect(
             color = tileBg,
             size = this.size,
             cornerRadius = androidx.compose.ui.geometry.CornerRadius(28f * u, 28f * u)
         )
-        // Subtle 1px inner border
         drawRoundRect(
             color = borderColor,
             topLeft = Offset(u * 2f, u * 2f),
@@ -205,7 +213,6 @@ fun AniLsLogoMark(
             cornerRadius = androidx.compose.ui.geometry.CornerRadius(26f * u, 26f * u),
             style = androidx.compose.ui.graphics.drawscope.Stroke(width = u * 2f)
         )
-        // Stepped pixel play triangle
         val rows = listOf(
             28f to 16f,
             36f to 32f,
@@ -222,7 +229,6 @@ fun AniLsLogoMark(
                 size = Size(w * u, 8f * u)
             )
         }
-        // Block cursor
         drawRect(
             color = cursorColor.copy(alpha = cursorAlpha),
             topLeft = Offset(32f * u, 96f * u),

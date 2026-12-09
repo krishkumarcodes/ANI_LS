@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import com.example.data.api.HttpDebugLog
 import com.example.data.local.LibraryDao
 import com.example.data.local.RecentSearchDao
 import com.example.data.local.RecentSearchEntity
@@ -10,41 +11,62 @@ import com.example.data.model.Anime
 import com.example.data.model.AnimeSource
 import com.example.data.model.LibraryEntry
 import com.example.data.model.LibraryStatus
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 class LibraryRepository(
     private val libraryDao: LibraryDao,
     private val recentSearchDao: RecentSearchDao,
     private val watchActivityDao: WatchActivityDao
 ) {
-    val entriesFlow: Flow<List<LibraryEntry>> = libraryDao.observeAll().map { list ->
-        list.map { it.toDomain() }
-    }
+    private val coalesceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val activityFlushLock = Any()
+    private var pendingActivityCount = 0
+    private var activityFlushJob: Job? = null
+    private val episodeSyncJobs = ConcurrentHashMap<String, Job>()
 
-    val recentSearchesFlow: Flow<List<String>> = recentSearchDao.observeRecent().map { list ->
-        list.map { it.query }
-    }
+    val entriesFlow: Flow<List<LibraryEntry>> = libraryDao.observeAll()
+        .map { list -> list.map { it.toDomain() } }
+        .catch { e ->
+            HttpDebugLog.recordError("DB READ ERR: ${e.message ?: "library"}")
+            emit(emptyList())
+        }
 
-    val activityHeatmapFlow: Flow<Map<String, Int>> = watchActivityDao.observeRecentActivity().map { list ->
-        list.associate { it.dateIso to it.count }
-    }
+    val recentSearchesFlow: Flow<List<String>> = recentSearchDao.observeRecent()
+        .map { list -> list.map { it.query } }
+        .catch { emit(emptyList()) }
+
+    val activityHeatmapFlow: Flow<Map<String, Int>> = watchActivityDao.observeRecentActivity()
+        .map { list -> list.associate { it.dateIso to it.count } }
+        .catch { emit(emptyMap()) }
 
     fun observeEntry(uid: String): Flow<LibraryEntry?> =
-        libraryDao.observeByUid(uid).map { it?.toDomain() }
+        libraryDao.observeByUid(uid)
+            .map { it?.toDomain() }
+            .catch { emit(null) }
 
-    suspend fun getEntry(uid: String): LibraryEntry? = libraryDao.getByUid(uid)?.toDomain()
+    suspend fun getEntry(uid: String): LibraryEntry? =
+        runCatching { libraryDao.getByUid(uid)?.toDomain() }.getOrNull()
 
     suspend fun addOrUpdateStatus(anime: Anime, status: LibraryStatus): LibraryEntry? {
-        val existing = libraryDao.getByUid(anime.uid)?.toDomain()
+        val existing = getEntry(anime.uid)
         val now = System.currentTimeMillis()
         val today = todayIso()
         val newEntry = if (existing != null) {
+            // Preserve the existing chosen poster URLs to dedupe images across source switches
             existing.copy(
                 status = status,
                 episodesWatched = if (status == LibraryStatus.COMPLETED && anime.episodes != null) {
@@ -88,24 +110,24 @@ class LibraryRepository(
                 meanScore = anime.score
             )
         }
-        libraryDao.upsert(newEntry.toEntity())
-        recordActivity()
+        safeUpsert(newEntry)
+        scheduleCoalescedActivity()
         return existing
     }
 
     suspend fun upsertEntry(entry: LibraryEntry, recordWatchEvent: Boolean = true) {
-        libraryDao.upsert(entry.copy(updatedAt = System.currentTimeMillis()).toEntity())
-        if (recordWatchEvent) recordActivity()
+        safeUpsert(entry.copy(updatedAt = System.currentTimeMillis()))
+        if (recordWatchEvent) scheduleCoalescedActivity()
     }
 
     suspend fun restoreSnapshot(entry: LibraryEntry?) {
         if (entry != null) {
-            libraryDao.upsert(entry.toEntity())
+            safeUpsert(entry)
         }
     }
 
     suspend fun incrementEpisode(uid: String, delta: Int): Pair<LibraryEntry?, LibraryEntry?> {
-        val current = libraryDao.getByUid(uid)?.toDomain() ?: return null to null
+        val current = getEntry(uid) ?: return null to null
         val maxEp = current.totalEpisodes ?: Int.MAX_VALUE
         val nextEp = (current.episodesWatched + delta).coerceIn(0, maxEp)
         if (nextEp == current.episodesWatched) return current to current
@@ -113,13 +135,13 @@ class LibraryRepository(
             episodesWatched = nextEp,
             updatedAt = System.currentTimeMillis()
         )
-        libraryDao.upsert(updated.toEntity())
-        if (delta > 0) recordActivity()
+        safeUpsert(updated)
+        if (delta > 0) scheduleCoalescedActivity()
         return current to updated
     }
 
     suspend fun toggleEpisodeChecked(uid: String, episodeNum: Int): LibraryEntry? {
-        val current = libraryDao.getByUid(uid)?.toDomain() ?: return null
+        val current = getEntry(uid) ?: return null
         val set = current.watchedEpisodes.toMutableSet()
         if (!set.add(episodeNum)) set.remove(episodeNum)
         val maxWatched = maxOf(set.size, set.maxOrNull() ?: 0)
@@ -128,53 +150,56 @@ class LibraryRepository(
             episodesWatched = maxWatched.coerceIn(0, current.totalEpisodes ?: Int.MAX_VALUE),
             updatedAt = System.currentTimeMillis()
         )
-        libraryDao.upsert(updated.toEntity())
-        recordActivity()
+        safeUpsert(updated)
+        scheduleCoalescedActivity()
         return updated
     }
 
     suspend fun toggleFavorite(anime: Anime): Boolean {
-        val existing = libraryDao.getByUid(anime.uid)?.toDomain()
+        val existing = getEntry(anime.uid)
         return if (existing != null) {
             val next = !existing.isFavorite
-            libraryDao.upsert(existing.copy(isFavorite = next, updatedAt = System.currentTimeMillis()).toEntity())
+            safeUpsert(existing.copy(isFavorite = next, updatedAt = System.currentTimeMillis()))
             next
         } else {
             addOrUpdateStatus(anime, LibraryStatus.PLAN_TO_WATCH)
-            val created = libraryDao.getByUid(anime.uid)?.toDomain()
+            val created = getEntry(anime.uid)
             if (created != null) {
-                libraryDao.upsert(created.copy(isFavorite = true).toEntity())
+                safeUpsert(created.copy(isFavorite = true))
             }
             true
         }
     }
 
     suspend fun removeEntry(uid: String): LibraryEntry? {
-        val existing = libraryDao.getByUid(uid)?.toDomain()
-        libraryDao.deleteByUid(uid)
+        val existing = getEntry(uid)
+        runCatching { libraryDao.deleteByUid(uid) }
+            .onFailure { HttpDebugLog.recordError("DB DELETE ERR: ${it.message}") }
         return existing
     }
 
     suspend fun saveRecentSearch(query: String) {
         val clean = query.trim()
-        if (clean.isNotBlank()) {
-            recentSearchDao.insert(RecentSearchEntity(clean, System.currentTimeMillis()))
+        if (clean.length >= 2) {
+            runCatching { recentSearchDao.insert(RecentSearchEntity(clean, System.currentTimeMillis())) }
         }
     }
 
     suspend fun clearRecentSearches() {
-        recentSearchDao.clearAll()
+        runCatching { recentSearchDao.clearAll() }
     }
 
     suspend fun resetAllData() {
-        libraryDao.deleteAll()
-        recentSearchDao.clearAll()
-        watchActivityDao.deleteAll()
+        runCatching {
+            libraryDao.deleteAll()
+            recentSearchDao.clearAll()
+            watchActivityDao.deleteAll()
+        }.onFailure { HttpDebugLog.recordError("DB RESET ERR: ${it.message}") }
     }
 
     suspend fun exportJson(): String {
-        val entries = libraryDao.getAllOnce().map { it.toDomain() }
-        val activity = watchActivityDao.getAllOnce()
+        val entries = runCatching { libraryDao.getAllOnce().map { it.toDomain() } }.getOrDefault(emptyList())
+        val activity = runCatching { watchActivityDao.getAllOnce() }.getOrDefault(emptyList())
         val arr = JSONArray()
         entries.forEach { e ->
             arr.put(JSONObject().apply {
@@ -225,7 +250,7 @@ class LibraryRepository(
     }
 
     suspend fun exportMalXml(): String {
-        val entries = libraryDao.getAllOnce().map { it.toDomain() }
+        val entries = runCatching { libraryDao.getAllOnce().map { it.toDomain() } }.getOrDefault(emptyList())
         val sb = StringBuilder()
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
         sb.append("<myanimelist>\n")
@@ -259,45 +284,49 @@ class LibraryRepository(
         val arr = root.getJSONArray("entries")
         val parsed = buildList {
             for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                val genresArr = o.optJSONArray("genres") ?: JSONArray()
-                val studiosArr = o.optJSONArray("studios") ?: JSONArray()
-                val watchedArr = o.optJSONArray("watchedEpisodes") ?: JSONArray()
-                add(
-                    LibraryEntry(
-                        uid = o.getString("uid"),
-                        source = AnimeSource.entries.firstOrNull { it.name == o.optString("source") } ?: AnimeSource.ANILIST,
-                        id = o.getString("id"),
-                        malId = if (o.isNull("malId")) null else o.optInt("malId"),
-                        anilistId = if (o.isNull("anilistId")) null else o.optInt("anilistId"),
-                        kitsuId = o.optString("kitsuId").takeIf { it.isNotBlank() && it != "null" },
-                        status = LibraryStatus.entries.firstOrNull { it.name == o.optString("status") } ?: LibraryStatus.PLAN_TO_WATCH,
-                        episodesWatched = o.optInt("episodesWatched", 0),
-                        userScore = o.optInt("userScore", 0),
-                        isFavorite = o.optBoolean("isFavorite", false),
-                        rewatchCount = o.optInt("rewatchCount", 0),
-                        startDate = o.optString("startDate", ""),
-                        finishDate = o.optString("finishDate", ""),
-                        notes = o.optString("notes", ""),
-                        watchedEpisodes = List(watchedArr.length()) { watchedArr.optInt(it) }.toSet(),
-                        updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
-                        titleRomaji = o.optString("titleRomaji").takeIf { it.isNotBlank() && it != "null" },
-                        titleEnglish = o.optString("titleEnglish").takeIf { it.isNotBlank() && it != "null" },
-                        titleNative = o.optString("titleNative").takeIf { it.isNotBlank() && it != "null" },
-                        posterSmall = o.optString("posterSmall", ""),
-                        posterMedium = o.optString("posterMedium", ""),
-                        posterLarge = o.optString("posterLarge", ""),
-                        posterColor = o.optString("posterColor").takeIf { it.isNotBlank() && it != "null" },
-                        format = o.optString("format").takeIf { it.isNotBlank() && it != "null" },
-                        totalEpisodes = if (o.isNull("totalEpisodes")) null else o.optInt("totalEpisodes"),
-                        durationMin = if (o.isNull("durationMin")) null else o.optInt("durationMin"),
-                        year = if (o.isNull("year")) null else o.optInt("year"),
-                        season = o.optString("season").takeIf { it.isNotBlank() && it != "null" },
-                        genres = List(genresArr.length()) { genresArr.optString(it) }.filter { it.isNotBlank() },
-                        studios = List(studiosArr.length()) { studiosArr.optString(it) }.filter { it.isNotBlank() },
-                        meanScore = if (o.isNull("meanScore")) null else o.optDouble("meanScore")
-                    ).toEntity()
-                )
+                runCatching {
+                    val o = arr.getJSONObject(i)
+                    val genresArr = o.optJSONArray("genres") ?: JSONArray()
+                    val studiosArr = o.optJSONArray("studios") ?: JSONArray()
+                    val watchedArr = o.optJSONArray("watchedEpisodes") ?: JSONArray()
+                    add(
+                        LibraryEntry(
+                            uid = o.getString("uid"),
+                            source = AnimeSource.entries.firstOrNull { it.name == o.optString("source") } ?: AnimeSource.ANILIST,
+                            id = o.getString("id"),
+                            malId = if (o.isNull("malId")) null else o.optInt("malId"),
+                            anilistId = if (o.isNull("anilistId")) null else o.optInt("anilistId"),
+                            kitsuId = o.optString("kitsuId").takeIf { it.isNotBlank() && it != "null" },
+                            status = LibraryStatus.entries.firstOrNull { it.name == o.optString("status") } ?: LibraryStatus.PLAN_TO_WATCH,
+                            episodesWatched = o.optInt("episodesWatched", 0),
+                            userScore = o.optInt("userScore", 0),
+                            isFavorite = o.optBoolean("isFavorite", false),
+                            rewatchCount = o.optInt("rewatchCount", 0),
+                            startDate = o.optString("startDate", ""),
+                            finishDate = o.optString("finishDate", ""),
+                            notes = o.optString("notes", ""),
+                            watchedEpisodes = List(watchedArr.length()) { watchedArr.optInt(it) }.toSet(),
+                            updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
+                            titleRomaji = o.optString("titleRomaji").takeIf { it.isNotBlank() && it != "null" },
+                            titleEnglish = o.optString("titleEnglish").takeIf { it.isNotBlank() && it != "null" },
+                            titleNative = o.optString("titleNative").takeIf { it.isNotBlank() && it != "null" },
+                            posterSmall = o.optString("posterSmall", ""),
+                            posterMedium = o.optString("posterMedium", ""),
+                            posterLarge = o.optString("posterLarge", ""),
+                            posterColor = o.optString("posterColor").takeIf { it.isNotBlank() && it != "null" },
+                            format = o.optString("format").takeIf { it.isNotBlank() && it != "null" },
+                            totalEpisodes = if (o.isNull("totalEpisodes")) null else o.optInt("totalEpisodes"),
+                            durationMin = if (o.isNull("durationMin")) null else o.optInt("durationMin"),
+                            year = if (o.isNull("year")) null else o.optInt("year"),
+                            season = o.optString("season").takeIf { it.isNotBlank() && it != "null" },
+                            genres = List(genresArr.length()) { genresArr.optString(it) }.filter { it.isNotBlank() },
+                            studios = List(studiosArr.length()) { studiosArr.optString(it) }.filter { it.isNotBlank() },
+                            meanScore = if (o.isNull("meanScore")) null else o.optDouble("meanScore")
+                        ).toEntity()
+                    )
+                }.onFailure {
+                    HttpDebugLog.recordError("SKIP BAD IMPORT ITEM: ${it.message}")
+                }
             }
         }
         if (replaceAll) {
@@ -307,10 +336,32 @@ class LibraryRepository(
         return parsed.size
     }
 
-    private suspend fun recordActivity() {
-        val date = todayIso()
-        val existing = watchActivityDao.getByDate(date)
-        watchActivityDao.upsert(WatchActivityEntity(date, (existing?.count ?: 0) + 1))
+    private suspend fun safeUpsert(entry: LibraryEntry) {
+        runCatching { libraryDao.upsert(entry.toEntity()) }
+            .onFailure { HttpDebugLog.recordError("DB WRITE ERR: ${it.message}") }
+    }
+
+    /** Coalesce rapid watch activity bumps over 300ms to prevent DB thrashing on repeated +1 taps */
+    private fun scheduleCoalescedActivity() {
+        synchronized(activityFlushLock) {
+            pendingActivityCount++
+            activityFlushJob?.cancel()
+            activityFlushJob = coalesceScope.launch {
+                delay(300L)
+                val delta = synchronized(activityFlushLock) {
+                    val d = pendingActivityCount
+                    pendingActivityCount = 0
+                    d
+                }
+                if (delta > 0) {
+                    runCatching {
+                        val date = todayIso()
+                        val existing = watchActivityDao.getByDate(date)
+                        watchActivityDao.upsert(WatchActivityEntity(date, (existing?.count ?: 0) + delta))
+                    }
+                }
+            }
+        }
     }
 
     private fun todayIso(): String =

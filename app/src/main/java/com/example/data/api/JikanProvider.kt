@@ -15,11 +15,6 @@ import com.example.data.model.PageResult
 import com.example.data.model.SortOption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -28,8 +23,6 @@ import kotlin.random.Random
 
 object JikanProvider {
     private const val BASE = "https://api.jikan.moe/v4"
-    private val rateMutex = Mutex()
-    private var nextAllowedCallMs = 0L
 
     private val defaultGenreIdMap = mapOf(
         "action" to 1,
@@ -79,25 +72,35 @@ object JikanProvider {
     @Volatile
     private var genreIdMap: Map<String, Int> = defaultGenreIdMap
 
-    private suspend fun reserveRateSlot() {
-        val waitMs = rateMutex.withLock {
-            val now = System.currentTimeMillis()
-            val scheduled = maxOf(now, nextAllowedCallMs)
-            nextAllowedCallMs = scheduled + 360L
-            (scheduled - now).coerceAtLeast(0L)
+    private suspend fun getJson(
+        pathAndQuery: String,
+        endpointLabel: String,
+        maxRetries: Int = 2,
+        priority: RequestPriority = RequestPriority.USER
+    ): JSONObject {
+        val raw = NetworkClient.getString(
+            url = "$BASE$pathAndQuery",
+            maxRetries = maxRetries,
+            source = AnimeSource.JIKAN,
+            endpointLabel = endpointLabel,
+            priority = priority
+        )
+        return withContext(Dispatchers.Default) {
+            runCatching { JSONObject(raw) }.getOrElse {
+                throw TerminalApiException(500, "ERR MAL // MALFORMED JSON RESPONSE")
+            }
         }
-        if (waitMs > 0L) delay(waitMs)
-    }
-
-    private suspend fun throttledGet(pathAndQuery: String, maxRetries: Int = 1): JSONObject {
-        reserveRateSlot()
-        val raw = NetworkClient.getString("$BASE$pathAndQuery", maxRetries = maxRetries)
-        return withContext(Dispatchers.Default) { JSONObject(raw) }
     }
 
     suspend fun ping(): Boolean {
         return try {
-            val raw = NetworkClient.getString("$BASE/anime?limit=1", maxRetries = 0, fastPing = true)
+            val raw = NetworkClient.getString(
+                url = "$BASE/genres/anime?filter=genres",
+                maxRetries = 0,
+                fastPing = true,
+                source = AnimeSource.JIKAN,
+                endpointLabel = "ping:genres"
+            )
             JSONObject(raw).optJSONArray("data") != null
         } catch (e: CancellationException) {
             throw e
@@ -110,7 +113,8 @@ object JikanProvider {
         filter: AnimeFilter,
         page: Int = 1,
         limit: Int = 20,
-        showAdult: Boolean = false
+        showAdult: Boolean = false,
+        priority: RequestPriority = RequestPriority.USER
     ): PageResult<Anime> {
         val hasQuery = filter.query.isNotBlank()
         val hasExtra = hasQuery || filter.format != null || filter.status != null ||
@@ -122,9 +126,9 @@ object JikanProvider {
             }
             if (filter.year == null && filter.season == null) {
                 when (filter.sort) {
-                    SortOption.TRENDING -> return getTop("airing", page, limit)
-                    SortOption.POPULARITY -> return getTop("bypopularity", page, limit)
-                    SortOption.SCORE -> return getTop(null, page, limit)
+                    SortOption.TRENDING -> return getTop("airing", page, limit, priority)
+                    SortOption.POPULARITY -> return getTop("bypopularity", page, limit, priority)
+                    SortOption.SCORE -> return getTop(null, page, limit, priority)
                     else -> {}
                 }
             }
@@ -153,7 +157,6 @@ object JikanProvider {
             if (ids.isNotEmpty()) params.add("genres=${ids.joinToString(",")}")
         }
 
-        // Apply season/year date bounds when combined with search or other filters
         val yearVal = filter.year
         val seasonVal = filter.season?.uppercase()
         if (yearVal != null) {
@@ -193,7 +196,8 @@ object JikanProvider {
             }
         }
 
-        val json = throttledGet("/anime?${params.joinToString("&")}")
+        val label = if (hasQuery) "anime:search:p$page" else "anime:${filter.sort.name.lowercase()}:p$page"
+        val json = getJson("/anime?${params.joinToString("&")}", label, priority = priority)
         return withContext(Dispatchers.Default) { parseAnimePage(json) }
     }
 
@@ -217,150 +221,160 @@ object JikanProvider {
         }
     }
 
-    suspend fun getTop(filter: String?, page: Int = 1, limit: Int = 20): PageResult<Anime> {
+    suspend fun getTop(
+        filter: String?,
+        page: Int = 1,
+        limit: Int = 20,
+        priority: RequestPriority = RequestPriority.USER
+    ): PageResult<Anime> {
         val f = if (filter != null) "&filter=$filter" else ""
-        val json = throttledGet("/top/anime?page=$page&limit=${limit.coerceIn(1, 25)}&sfw=true$f")
+        val json = getJson(
+            "/top/anime?page=$page&limit=${limit.coerceIn(1, 25)}&sfw=true$f",
+            "top:${filter ?: "score"}:p$page",
+            priority = priority
+        )
         return withContext(Dispatchers.Default) { parseAnimePage(json) }
     }
 
     suspend fun getSeasonNow(page: Int = 1): PageResult<Anime> {
-        val json = throttledGet("/seasons/now?page=$page&limit=20&sfw=true")
+        val json = getJson("/seasons/now?page=$page&limit=20&sfw=true", "seasons:now:p$page")
         return withContext(Dispatchers.Default) { parseAnimePage(json) }
     }
 
     suspend fun getSeason(year: Int, season: String, page: Int = 1): PageResult<Anime> {
-        val json = throttledGet("/seasons/$year/${season.lowercase()}?page=$page&limit=20&sfw=true")
+        val json = getJson("/seasons/$year/${season.lowercase()}?page=$page&limit=20&sfw=true", "seasons:$year:$season:p$page")
         return withContext(Dispatchers.Default) { parseAnimePage(json) }
     }
 
     suspend fun getScheduleForWeekday(weekday: String): List<AiringScheduleItem> {
-        val json = throttledGet("/schedules?filter=${weekday.lowercase()}&sfw=true&limit=25")
+        val json = getJson("/schedules?filter=${weekday.lowercase()}&sfw=true&limit=25", "schedules:${weekday.lowercase()}")
         return withContext(Dispatchers.Default) {
             val arr = json.optJSONArray("data") ?: JSONArray()
             val nowSec = System.currentTimeMillis() / 1000L
             buildList(arr.length()) {
                 for (i in 0 until arr.length()) {
-                    val anime = parseAnime(arr.getJSONObject(i))
-                    add(AiringScheduleItem(anime = anime, episode = 1, airingAtSeconds = nowSec))
+                    runCatching {
+                        val obj = arr.optJSONObject(i) ?: return@runCatching
+                        add(AiringScheduleItem(anime = parseAnime(obj), episode = 1, airingAtSeconds = nowSec))
+                    }.onFailure {
+                        HttpDebugLog.recordError("MAL SKIP BAD SCHED ITEM: ${it.message}")
+                    }
                 }
             }
         }
     }
 
-    suspend fun getDetail(malId: Int): Anime = coroutineScope {
-        val fullJson = throttledGet("/anime/$malId/full")
+    /** Core Detail ONLY — characters, episodes, recommendations & pictures load lazily on demand */
+    suspend fun getDetailCore(malId: Int): Anime {
+        val fullJson = getJson("/anime/$malId/full", "detail:$malId:full")
         val dataObj = fullJson.optJSONObject("data")
             ?: throw TerminalApiException(404, "ERR 404 // ANIME NOT FOUND ON MAL")
-        val base = withContext(Dispatchers.Default) { parseAnime(dataObj) }
+        return withContext(Dispatchers.Default) { parseAnime(dataObj) }
+    }
 
-        val charsDef = async {
-            try {
-                val cJson = throttledGet("/anime/$malId/characters", maxRetries = 0)
-                withContext(Dispatchers.Default) {
-                    val arr = cJson.optJSONArray("data") ?: JSONArray()
-                    List(minOf(arr.length(), 14)) { i ->
-                        val obj = arr.getJSONObject(i)
+    suspend fun getCharacters(malId: Int): List<AnimeCharacter> {
+        val cJson = getJson("/anime/$malId/characters", "detail:$malId:chars", maxRetries = 1)
+        return withContext(Dispatchers.Default) {
+            val arr = cJson.optJSONArray("data") ?: JSONArray()
+            buildList {
+                for (i in 0 until minOf(arr.length(), 14)) {
+                    runCatching {
+                        val obj = arr.optJSONObject(i) ?: return@runCatching
                         val charObj = obj.optJSONObject("character")
                         val vas = obj.optJSONArray("voice_actors")
                         var jpVa: JSONObject? = null
                         if (vas != null) {
                             for (v in 0 until vas.length()) {
-                                val candidate = vas.getJSONObject(v)
+                                val candidate = vas.optJSONObject(v) ?: continue
                                 if (candidate.optString("language").equals("Japanese", true)) {
                                     jpVa = candidate.optJSONObject("person")
                                     break
                                 }
                             }
                         }
-                        AnimeCharacter(
-                            name = charObj?.optString("name").orEmpty(),
-                            role = obj.optString("role", "Supporting").uppercase(),
-                            imageUrl = charObj?.optJSONObject("images")?.optJSONObject("jpg")?.optString("image_url"),
-                            voiceActorName = jpVa?.optString("name"),
-                            voiceActorImageUrl = jpVa?.optJSONObject("images")?.optJSONObject("jpg")?.optString("image_url")
-                        )
-                    }.filter { it.name.isNotBlank() }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                emptyList()
-            }
-        }
-
-        val episodesDef = async {
-            try {
-                val eJson = throttledGet("/anime/$malId/episodes", maxRetries = 0)
-                withContext(Dispatchers.Default) {
-                    val arr = eJson.optJSONArray("data") ?: JSONArray()
-                    List(arr.length()) { i ->
-                        val ep = arr.getJSONObject(i)
-                        AnimeEpisode(
-                            number = ep.optInt("mal_id", i + 1),
-                            title = ep.optString("title").takeIf { it.isNotBlank() && it != "null" },
-                            airDate = ep.optString("aired").take(10).takeIf { it.isNotBlank() && it != "null" }
+                        val name = charObj?.optString("name")?.cleanText() ?: return@runCatching
+                        add(
+                            AnimeCharacter(
+                                name = name,
+                                role = obj.optString("role", "Supporting").uppercase(),
+                                imageUrl = charObj.optJSONObject("images")?.optJSONObject("jpg")?.optString("image_url")?.cleanText(),
+                                voiceActorName = jpVa?.optString("name")?.cleanText(),
+                                voiceActorImageUrl = jpVa?.optJSONObject("images")?.optJSONObject("jpg")?.optString("image_url")?.cleanText()
+                            )
                         )
                     }
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                emptyList()
             }
         }
-
-        val recsDef = async {
-            try {
-                val rJson = throttledGet("/anime/$malId/recommendations", maxRetries = 0)
-                withContext(Dispatchers.Default) {
-                    val arr = rJson.optJSONArray("data") ?: JSONArray()
-                    List(minOf(arr.length(), 10)) { i ->
-                        val entry = arr.getJSONObject(i).getJSONObject("entry")
-                        AnimeRecommendation(
-                            id = entry.getInt("mal_id").toString(),
-                            source = AnimeSource.JIKAN,
-                            title = entry.optString("title"),
-                            coverUrl = entry.optJSONObject("images")?.optJSONObject("jpg")?.optString("large_image_url"),
-                            score = null
-                        )
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                emptyList()
-            }
-        }
-
-        val picsDef = async {
-            try {
-                val pJson = throttledGet("/anime/$malId/pictures", maxRetries = 0)
-                withContext(Dispatchers.Default) {
-                    val arr = pJson.optJSONArray("data") ?: JSONArray()
-                    List(minOf(arr.length(), 8)) { i ->
-                        arr.getJSONObject(i).optJSONObject("jpg")?.optString("large_image_url").orEmpty()
-                    }.filter { it.isNotBlank() }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                emptyList()
-            }
-        }
-
-        base.copy(
-            characters = charsDef.await(),
-            episodeList = episodesDef.await(),
-            recommendations = recsDef.await(),
-            pictures = picsDef.await()
-        )
     }
 
-    suspend fun getScoreQuick(malId: Int): Double? {
+    suspend fun getEpisodes(malId: Int): List<AnimeEpisode> {
+        val eJson = getJson("/anime/$malId/episodes", "detail:$malId:episodes", maxRetries = 1)
+        return withContext(Dispatchers.Default) {
+            val arr = eJson.optJSONArray("data") ?: JSONArray()
+            buildList {
+                for (i in 0 until arr.length()) {
+                    runCatching {
+                        val ep = arr.optJSONObject(i) ?: return@runCatching
+                        add(
+                            AnimeEpisode(
+                                number = ep.optInt("mal_id", i + 1),
+                                title = ep.optString("title").cleanText(),
+                                airDate = ep.optString("aired").take(10).cleanText()
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun getRecommendations(malId: Int): List<AnimeRecommendation> {
+        val rJson = getJson("/anime/$malId/recommendations", "detail:$malId:recs", maxRetries = 1)
+        return withContext(Dispatchers.Default) {
+            val arr = rJson.optJSONArray("data") ?: JSONArray()
+            buildList {
+                for (i in 0 until minOf(arr.length(), 10)) {
+                    runCatching {
+                        val entry = arr.optJSONObject(i)?.optJSONObject("entry") ?: return@runCatching
+                        val rid = entry.optInt("mal_id", -1).takeIf { it > 0 } ?: return@runCatching
+                        val jpg = entry.optJSONObject("images")?.optJSONObject("jpg")
+                        add(
+                            AnimeRecommendation(
+                                id = rid.toString(),
+                                source = AnimeSource.JIKAN,
+                                title = entry.optString("title").cleanText() ?: "Untitled",
+                                coverUrl = jpg?.optString("image_url")?.cleanText()
+                                    ?: jpg?.optString("large_image_url")?.cleanText(),
+                                score = null
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun getPictures(malId: Int): List<String> {
+        val pJson = getJson("/anime/$malId/pictures", "detail:$malId:pictures", maxRetries = 1)
+        return withContext(Dispatchers.Default) {
+            val arr = pJson.optJSONArray("data") ?: JSONArray()
+            buildList {
+                for (i in 0 until minOf(arr.length(), 8)) {
+                    val jpg = arr.optJSONObject(i)?.optJSONObject("jpg")
+                    val url = jpg?.optString("image_url")?.cleanText()
+                        ?: jpg?.optString("large_image_url")?.cleanText()
+                    if (!url.isNullOrBlank()) add(url)
+                }
+            }
+        }
+    }
+
+    suspend fun getScoreQuick(malId: Int, priority: RequestPriority = RequestPriority.BACKGROUND): Double? {
         return try {
-            val json = throttledGet("/anime/$malId", maxRetries = 0)
+            val json = getJson("/anime/$malId", "score:$malId", maxRetries = 0, priority = priority)
             val d = json.optJSONObject("data") ?: return null
-            if (d.isNull("score")) null else d.optDouble("score")
+            if (d.isNull("score")) null else d.optDouble("score", Double.NaN).takeIf { !it.isNaN() && it > 0 }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -386,11 +400,11 @@ object JikanProvider {
     }
 
     private suspend fun fetchGenreMap() {
-        val json = throttledGet("/genres/anime")
+        val json = getJson("/genres/anime", "genres")
         val arr = json.optJSONArray("data") ?: JSONArray()
         val map = defaultGenreIdMap.toMutableMap()
         for (i in 0 until arr.length()) {
-            val obj = arr.getJSONObject(i)
+            val obj = arr.optJSONObject(i) ?: continue
             val name = obj.optString("name")
             val id = obj.optInt("mal_id")
             if (name.isNotBlank() && id > 0 && !name.equals("Hentai", true)) {
@@ -409,46 +423,68 @@ object JikanProvider {
         val pag = json.optJSONObject("pagination")
         val hasNext = pag?.optBoolean("has_next_page", false) == true
         val arr = json.optJSONArray("data") ?: JSONArray()
-        val list = List(arr.length()) { parseAnime(arr.getJSONObject(it)) }
+        val list = buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                runCatching {
+                    val obj = arr.optJSONObject(i) ?: return@runCatching
+                    add(parseAnime(obj))
+                }.onFailure {
+                    HttpDebugLog.recordError("MAL SKIP BAD ITEM #$i: ${it.message}")
+                }
+            }
+        }
         return PageResult(list, hasNext, AnimeSource.JIKAN)
     }
 
     private fun parseAnime(a: JSONObject): Anime {
-        val id = a.getInt("mal_id")
+        val id = a.optInt("mal_id", -1)
+        require(id > 0) { "Missing mal_id" }
         val jpg = a.optJSONObject("images")?.optJSONObject("jpg")
-        val small = jpg?.optString("small_image_url").orEmpty()
-        val med = jpg?.optString("image_url").orEmpty()
-        val large = jpg?.optString("large_image_url").orEmpty().ifBlank { med }
+        val small = jpg?.optString("small_image_url")?.cleanText().orEmpty()
+        val med = jpg?.optString("image_url")?.cleanText().orEmpty()
+        val large = jpg?.optString("large_image_url")?.cleanText().orEmpty().ifBlank { med }
 
         val genresArr = a.optJSONArray("genres") ?: JSONArray()
-        val genres = List(genresArr.length()) { genresArr.getJSONObject(it).optString("name") }
-            .filter { it.isNotBlank() }
+        val genres = buildList {
+            for (i in 0 until genresArr.length()) {
+                val n = genresArr.optJSONObject(i)?.optString("name")?.cleanText()
+                if (!n.isNullOrBlank()) add(n)
+            }
+        }
 
         val studiosArr = a.optJSONArray("studios") ?: JSONArray()
-        val studios = List(studiosArr.length()) { studiosArr.getJSONObject(it).optString("name") }
-            .filter { it.isNotBlank() }
+        val studios = buildList {
+            for (i in 0 until studiosArr.length()) {
+                val n = studiosArr.optJSONObject(i)?.optString("name")?.cleanText()
+                if (!n.isNullOrBlank()) add(n)
+            }
+        }
 
         val extArr = a.optJSONArray("external") ?: JSONArray()
-        val links = List(extArr.length()) {
-            val e = extArr.getJSONObject(it)
-            ExternalLinkItem(e.optString("name"), e.optString("url"))
-        }.filter { it.url.isNotBlank() }
+        val links = buildList {
+            for (i in 0 until extArr.length()) {
+                val e = extArr.optJSONObject(i) ?: continue
+                val url = e.optString("url").cleanText() ?: continue
+                add(ExternalLinkItem(e.optString("name").cleanText() ?: "LINK", url))
+            }
+        }
 
         val relArr = a.optJSONArray("relations") ?: JSONArray()
         val relations = buildList {
             for (i in 0 until relArr.length()) {
-                val r = relArr.getJSONObject(i)
+                val r = relArr.optJSONObject(i) ?: continue
                 val relType = r.optString("relation")
                 val entries = r.optJSONArray("entry") ?: continue
                 for (j in 0 until entries.length()) {
-                    val e = entries.getJSONObject(j)
+                    val e = entries.optJSONObject(j) ?: continue
                     if (!e.optString("type").equals("anime", true)) continue
+                    val rid = e.optInt("mal_id", -1).takeIf { it > 0 } ?: continue
                     add(
                         AnimeRelation(
                             relationType = relType,
-                            id = e.getInt("mal_id").toString(),
+                            id = rid.toString(),
                             source = AnimeSource.JIKAN,
-                            title = e.optString("name"),
+                            title = e.optString("name").cleanText() ?: "Untitled",
                             coverUrl = null,
                             format = null
                         )
@@ -458,8 +494,8 @@ object JikanProvider {
         }
 
         val aired = a.optJSONObject("aired")
-        val startDate = aired?.optString("from")?.take(10)?.takeIf { it.isNotBlank() && it != "null" }
-        val endDate = aired?.optString("to")?.take(10)?.takeIf { it.isNotBlank() && it != "null" }
+        val startDate = aired?.optString("from")?.take(10)?.cleanText()
+        val endDate = aired?.optString("to")?.take(10)?.cleanText()
         val durationStr = a.optString("duration")
         val durationMin = Regex("(\\d+)\\s*min").find(durationStr)?.groupValues?.getOrNull(1)?.toIntOrNull()
 
@@ -467,13 +503,14 @@ object JikanProvider {
             "Currently Airing" -> "AIRING"
             "Finished Airing" -> "FINISHED"
             "Not yet aired" -> "UPCOMING"
-            else -> a.optString("status").takeIf { it.isNotBlank() && it != "null" }
+            else -> a.optString("status").cleanText()
         }
 
         val trailerObj = a.optJSONObject("trailer")
-        val trailerUrl = trailerObj?.optString("url")?.takeIf { it.isNotBlank() && it != "null" }
-            ?: trailerObj?.optString("youtube_id")?.takeIf { it.isNotBlank() && it != "null" }
-                ?.let { "https://www.youtube.com/watch?v=$it" }
+        val trailerUrl = trailerObj?.optString("url")?.cleanText()
+            ?: trailerObj?.optString("youtube_id")?.cleanText()?.let { "https://www.youtube.com/watch?v=$it" }
+
+        val parsedScore = if (a.isNull("score")) null else a.optDouble("score", Double.NaN).takeIf { !it.isNaN() && it > 0 }
 
         return Anime(
             uid = "jikan:$id",
@@ -481,26 +518,30 @@ object JikanProvider {
             id = id.toString(),
             malId = id,
             title = AnimeTitle(
-                romaji = a.optString("title").takeIf { it.isNotBlank() && it != "null" },
-                english = a.optString("title_english").takeIf { it.isNotBlank() && it != "null" },
-                native = a.optString("title_japanese").takeIf { it.isNotBlank() && it != "null" }
+                romaji = a.optString("title").cleanText(),
+                english = a.optString("title_english").cleanText(),
+                native = a.optString("title_japanese").cleanText()
             ),
-            poster = AnimePoster(small = small, medium = med, large = large),
-            synopsis = a.optString("synopsis").takeIf { it.isNotBlank() && it != "null" },
-            score = if (a.isNull("score")) null else a.optDouble("score"),
-            scoreCount = if (a.isNull("scored_by")) null else a.optInt("scored_by"),
-            rank = if (a.isNull("rank")) null else a.optInt("rank"),
-            popularity = if (a.isNull("popularity")) null else a.optInt("popularity"),
+            poster = AnimePoster(
+                small = small.ifBlank { med },
+                medium = med.ifBlank { large },
+                large = large.ifBlank { med }
+            ),
+            synopsis = a.optString("synopsis").cleanText(),
+            score = parsedScore,
+            scoreCount = if (a.isNull("scored_by")) null else a.optInt("scored_by").takeIf { it > 0 },
+            rank = if (a.isNull("rank")) null else a.optInt("rank").takeIf { it > 0 },
+            popularity = if (a.isNull("popularity")) null else a.optInt("popularity").takeIf { it > 0 },
             favorites = if (a.isNull("favorites")) null else a.optInt("favorites"),
-            format = a.optString("type").takeIf { it.isNotBlank() && it != "null" },
+            format = a.optString("type").cleanText(),
             status = statusNormalized,
-            episodes = if (a.isNull("episodes")) null else a.optInt("episodes"),
+            episodes = if (a.isNull("episodes")) null else a.optInt("episodes").takeIf { it > 0 },
             durationMin = durationMin,
             season = a.optString("season").uppercase().takeIf { it.isNotBlank() && it != "NULL" },
-            year = if (a.isNull("year")) null else a.optInt("year"),
+            year = if (a.isNull("year")) null else a.optInt("year").takeIf { it > 0 },
             startDate = startDate,
             endDate = endDate,
-            ageRating = a.optString("rating").takeIf { it.isNotBlank() && it != "null" },
+            ageRating = a.optString("rating").cleanText(),
             genres = genres,
             studios = studios,
             trailerUrl = trailerUrl,
@@ -508,4 +549,7 @@ object JikanProvider {
             relations = relations
         )
     }
+
+    private fun String?.cleanText(): String? =
+        this?.trim()?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
 }

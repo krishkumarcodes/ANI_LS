@@ -5,17 +5,27 @@ data class AnimeTitle(
     val english: String? = null,
     val native: String? = null
 ) {
+    private fun String?.cleanOrNull(): String? =
+        this?.trim()?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+
     fun preferred(lang: TitleLanguage): String {
+        val en = english.cleanOrNull()
+        val ro = romaji.cleanOrNull()
+        val na = native.cleanOrNull()
         return when (lang) {
-            TitleLanguage.ROMAJI -> romaji ?: english ?: native ?: "UNKNOWN"
-            TitleLanguage.ENGLISH -> english ?: romaji ?: native ?: "UNKNOWN"
-            TitleLanguage.NATIVE -> native ?: romaji ?: english ?: "UNKNOWN"
+            TitleLanguage.ROMAJI -> ro ?: en ?: na ?: "Untitled"
+            TitleLanguage.ENGLISH -> en ?: ro ?: na ?: "Untitled"
+            TitleLanguage.NATIVE -> na ?: ro ?: en ?: "Untitled"
         }
     }
 
     fun secondary(lang: TitleLanguage): String? {
         val main = preferred(lang)
-        val candidates = listOfNotNull(english, romaji, native).distinct().filter { it != main }
+        val candidates = listOfNotNull(
+            english.cleanOrNull(),
+            romaji.cleanOrNull(),
+            native.cleanOrNull()
+        ).distinct().filter { it != main }
         return candidates.firstOrNull()
     }
 }
@@ -27,7 +37,32 @@ data class AnimePoster(
     val color: String? = null
 ) {
     val best: String get() = large.ifBlank { medium.ifBlank { small } }
-    val thumb: String get() = medium.ifBlank { small.ifBlank { large } }
+    val thumb: String get() = small.ifBlank { medium.ifBlank { large } }
+    val card: String get() = medium.ifBlank { small.ifBlank { large } }
+
+    /**
+     * Picks the smallest crisp poster URL appropriate for [widthDp] and current data policy.
+     * Reserves [large] (`extraLarge` / `original`) for detail hero on HD or full-screen viewer.
+     */
+    fun selectForWidth(
+        widthDp: Int,
+        hdMode: HdPostersMode = HdPostersMode.WIFI_ONLY,
+        dataSaverActive: Boolean = false,
+        isWifi: Boolean = true,
+        allowExtraLarge: Boolean = false
+    ): String {
+        if (dataSaverActive || hdMode == HdPostersMode.NEVER) {
+            return if (widthDp <= 90) thumb else card
+        }
+        val hdAllowed = hdMode == HdPostersMode.ALWAYS || (hdMode == HdPostersMode.WIFI_ONLY && isWifi)
+        return when {
+            widthDp <= 84 -> thumb
+            widthDp <= 220 -> card
+            allowExtraLarge && hdAllowed -> best
+            hdAllowed -> card
+            else -> card
+        }
+    }
 }
 
 data class NextEpisodeInfo(
@@ -75,6 +110,13 @@ data class AnimeStaffMember(
     val name: String,
     val role: String
 )
+
+enum class DetailSection {
+    CHARACTERS,
+    RELATIONS_RECS,
+    EPISODES,
+    PICTURES
+}
 
 data class Anime(
     val uid: String,
@@ -124,7 +166,15 @@ data class CrossSourceScores(
     val anilistScore: Double? = null,
     val malScore: Double? = null,
     val kitsuScore: Double? = null,
-    val loading: Boolean = false
+    val loading: Boolean = false,
+    val requested: Boolean = false
+)
+
+data class NetworkStatusState(
+    val isOnline: Boolean = true,
+    val isWifi: Boolean = true,
+    val isMetered: Boolean = false,
+    val isSystemDataSaver: Boolean = false
 )
 
 data class AnimeFilter(

@@ -12,8 +12,6 @@ import com.example.data.model.PageResult
 import com.example.data.model.SortOption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -23,6 +21,9 @@ import kotlin.random.Random
 object KitsuProvider {
     private const val BASE = "https://kitsu.io/api/edge"
     private val headers = mapOf("Accept" to "application/vnd.api+json")
+
+    private const val LIST_SPARSE_FIELDS =
+        "fields[anime]=canonicalTitle,titles,posterImage,averageRating,subtype,status,episodeCount,startDate,ageRating,popularityRank,ratingRank"
 
     @Volatile
     private var categorySlugMap: Map<String, String> = mapOf(
@@ -40,7 +41,14 @@ object KitsuProvider {
 
     suspend fun ping(): Boolean {
         return try {
-            val raw = NetworkClient.getString("$BASE/trending/anime?limit=1", headers, maxRetries = 0, fastPing = true)
+            val raw = NetworkClient.getString(
+                url = "$BASE/anime?page[limit]=1&fields[anime]=slug",
+                headers = headers,
+                maxRetries = 0,
+                fastPing = true,
+                source = AnimeSource.KITSU,
+                endpointLabel = "ping:anime"
+            )
             JSONObject(raw).optJSONArray("data") != null
         } catch (e: CancellationException) {
             throw e
@@ -53,16 +61,17 @@ object KitsuProvider {
         filter: AnimeFilter,
         page: Int = 1,
         limit: Int = 20,
-        showAdult: Boolean = false
+        showAdult: Boolean = false,
+        priority: RequestPriority = RequestPriority.USER
     ): PageResult<Anime> {
         if (filter.isEmpty && page == 1) {
-            return getTrending(limit, showAdult)
+            return getTrending(limit, showAdult, priority)
         }
         val offset = (page - 1) * limit
         val params = mutableListOf(
             "page[limit]=$limit",
             "page[offset]=$offset",
-            "include=categories,genres"
+            LIST_SPARSE_FIELDS
         )
         if (filter.query.isNotBlank()) {
             params.add("filter[text]=${URLEncoder.encode(filter.query.trim(), "UTF-8")}")
@@ -94,7 +103,14 @@ object KitsuProvider {
             params.add("sort=$sort")
         }
 
-        val raw = NetworkClient.getString("$BASE/anime?${params.joinToString("&")}", headers)
+        val label = if (filter.query.isNotBlank()) "anime:search:p$page" else "anime:${filter.sort.name.lowercase()}:p$page"
+        val raw = NetworkClient.getString(
+            url = "$BASE/anime?${params.joinToString("&")}",
+            headers = headers,
+            source = AnimeSource.KITSU,
+            endpointLabel = label,
+            priority = priority
+        )
         return withContext(Dispatchers.Default) {
             val parsed = parseAnimeList(raw, limit)
             val filtered = parsed.items.filter { anime ->
@@ -106,10 +122,17 @@ object KitsuProvider {
         }
     }
 
-    suspend fun getTrending(limit: Int = 20, showAdult: Boolean = false): PageResult<Anime> {
+    suspend fun getTrending(
+        limit: Int = 20,
+        showAdult: Boolean = false,
+        priority: RequestPriority = RequestPriority.USER
+    ): PageResult<Anime> {
         val raw = NetworkClient.getString(
-            "$BASE/trending/anime?limit=$limit&include=categories,genres",
-            headers
+            url = "$BASE/trending/anime?limit=$limit&$LIST_SPARSE_FIELDS",
+            headers = headers,
+            source = AnimeSource.KITSU,
+            endpointLabel = "trending",
+            priority = priority
         )
         return withContext(Dispatchers.Default) {
             val parsed = parseAnimeList(raw, limit)
@@ -120,65 +143,66 @@ object KitsuProvider {
         }
     }
 
-    suspend fun getDetail(id: String): Anime = coroutineScope {
+    /** Core Detail ONLY — castings and episodes are lazy-loaded when their panel expands */
+    suspend fun getDetailCore(id: String): Anime {
         val baseUrl = "$BASE/anime/$id?include=categories,genres,animeProductions.producer,streamingLinks,mappings"
-        val baseDef = async { NetworkClient.getString(baseUrl, headers) }
-        val castingsDef = async {
-            try {
-                NetworkClient.getString("$BASE/anime/$id/castings?include=character&page[limit]=14", headers, maxRetries = 0)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
+        val raw = NetworkClient.getString(
+            url = baseUrl,
+            headers = headers,
+            source = AnimeSource.KITSU,
+            endpointLabel = "detail:$id:core"
+        )
+        return withContext(Dispatchers.Default) {
+            val root = runCatching { JSONObject(raw) }.getOrElse {
+                throw TerminalApiException(500, "ERR KT // MALFORMED JSON RESPONSE")
             }
-        }
-        val episodesDef = async {
-            try {
-                NetworkClient.getString("$BASE/anime/$id/episodes?page[limit]=20&sort=number", headers, maxRetries = 0)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
-        }
-
-        val raw = baseDef.await()
-        val castingsRaw = castingsDef.await()
-        val episodesRaw = episodesDef.await()
-
-        withContext(Dispatchers.Default) {
-            val root = JSONObject(raw)
             val data = root.optJSONObject("data")
                 ?: throw TerminalApiException(404, "ERR 404 // ANIME NOT FOUND ON KITSU")
             val includedMap = buildIncludedMap(root.optJSONArray("included"))
-            val baseAnime = parseAnimeResource(data, includedMap, includeDeep = true)
-
-            val extraCharacters = if (!castingsRaw.isNullOrBlank()) {
-                parseCastings(castingsRaw)
-            } else emptyList()
-
-            val extraEpisodes = if (!episodesRaw.isNullOrBlank()) {
-                parseEpisodes(episodesRaw)
-            } else emptyList()
-
-            baseAnime.copy(
-                characters = if (extraCharacters.isNotEmpty()) extraCharacters else baseAnime.characters,
-                episodeList = if (extraEpisodes.isNotEmpty()) extraEpisodes else baseAnime.episodeList
-            )
+            parseAnimeResource(data, includedMap, includeDeep = true)
         }
     }
 
-    suspend fun findByMalId(malId: Int): Anime? {
+    suspend fun getCharacters(id: String): List<AnimeCharacter> {
+        val raw = NetworkClient.getString(
+            url = "$BASE/anime/$id/castings?include=character&page[limit]=14",
+            headers = headers,
+            maxRetries = 1,
+            source = AnimeSource.KITSU,
+            endpointLabel = "detail:$id:castings"
+        )
+        return withContext(Dispatchers.Default) { parseCastings(raw) }
+    }
+
+    suspend fun getEpisodes(id: String): List<AnimeEpisode> {
+        val raw = NetworkClient.getString(
+            url = "$BASE/anime/$id/episodes?page[limit]=20&sort=number",
+            headers = headers,
+            maxRetries = 1,
+            source = AnimeSource.KITSU,
+            endpointLabel = "detail:$id:episodes"
+        )
+        return withContext(Dispatchers.Default) { parseEpisodes(raw) }
+    }
+
+    suspend fun findByMalId(malId: Int, priority: RequestPriority = RequestPriority.BACKGROUND): Anime? {
         return try {
-            val url = "$BASE/mappings?filter[externalSite]=myanimelist/anime&filter[externalId]=$malId&include=item"
-            val raw = NetworkClient.getString(url, headers, maxRetries = 1)
+            val url = "$BASE/mappings?filter[externalSite]=myanimelist/anime&filter[externalId]=$malId&include=item&$LIST_SPARSE_FIELDS"
+            val raw = NetworkClient.getString(
+                url = url,
+                headers = headers,
+                maxRetries = 1,
+                source = AnimeSource.KITSU,
+                endpointLabel = "mappings:mal:$malId",
+                priority = priority
+            )
             withContext(Dispatchers.Default) {
                 val root = JSONObject(raw)
                 val included = buildIncludedMap(root.optJSONArray("included"))
                 val dataArr = root.optJSONArray("data") ?: return@withContext null
                 if (dataArr.length() == 0) return@withContext null
-                val itemRef = dataArr.getJSONObject(0)
-                    .optJSONObject("relationships")
+                val itemRef = dataArr.optJSONObject(0)
+                    ?.optJSONObject("relationships")
                     ?.optJSONObject("item")
                     ?.optJSONObject("data") ?: return@withContext null
                 val itemObj = included["${itemRef.optString("type")}:${itemRef.optString("id")}"]
@@ -193,17 +217,22 @@ object KitsuProvider {
     }
 
     suspend fun getGenres(): List<String> {
-        val raw = NetworkClient.getString("$BASE/categories?page[limit]=40&sort=-totalMediaCount", headers)
+        val raw = NetworkClient.getString(
+            url = "$BASE/categories?page[limit]=40&sort=-totalMediaCount",
+            headers = headers,
+            source = AnimeSource.KITSU,
+            endpointLabel = "categories"
+        )
         return withContext(Dispatchers.Default) {
             val arr = JSONObject(raw).optJSONArray("data") ?: JSONArray()
             val updatedMap = categorySlugMap.toMutableMap()
             val titles = buildList {
                 for (i in 0 until arr.length()) {
-                    val attrs = arr.getJSONObject(i).optJSONObject("attributes") ?: continue
+                    val attrs = arr.optJSONObject(i)?.optJSONObject("attributes") ?: continue
                     val title = attrs.optString("title").trim()
                     val slug = attrs.optString("slug").trim()
                     val nsfw = attrs.optBoolean("nsfw", false)
-                    if (!nsfw && title.isNotBlank()) {
+                    if (!nsfw && title.isNotBlank() && !title.equals("null", true)) {
                         if (slug.isNotBlank()) updatedMap[title.lowercase()] = slug
                         add(title)
                     }
@@ -239,50 +268,68 @@ object KitsuProvider {
     }
 
     private fun parseCastings(raw: String): List<AnimeCharacter> {
-        val root = JSONObject(raw)
+        val root = runCatching { JSONObject(raw) }.getOrNull() ?: return emptyList()
         val included = buildIncludedMap(root.optJSONArray("included"))
         val arr = root.optJSONArray("data") ?: return emptyList()
         return buildList {
             for (i in 0 until arr.length()) {
-                val casting = arr.getJSONObject(i)
-                val charRef = casting.optJSONObject("relationships")
-                    ?.optJSONObject("character")
-                    ?.optJSONObject("data") ?: continue
-                val charObj = included["characters:${charRef.optString("id")}"] ?: continue
-                val cAttr = charObj.optJSONObject("attributes") ?: continue
-                val name = cAttr.optString("name").takeIf { it.isNotBlank() && it != "null" } ?: continue
-                val img = cAttr.optJSONObject("image")?.optString("original")
-                    ?.takeIf { it.isNotBlank() && it != "null" }
-                add(
-                    AnimeCharacter(
-                        name = name,
-                        role = if (casting.optJSONObject("attributes")?.optBoolean("featured") == true) "MAIN" else "SUPPORTING",
-                        imageUrl = img
+                runCatching {
+                    val casting = arr.optJSONObject(i) ?: return@runCatching
+                    val charRef = casting.optJSONObject("relationships")
+                        ?.optJSONObject("character")
+                        ?.optJSONObject("data") ?: return@runCatching
+                    val charObj = included["characters:${charRef.optString("id")}"] ?: return@runCatching
+                    val cAttr = charObj.optJSONObject("attributes") ?: return@runCatching
+                    val name = cAttr.optString("name").cleanText() ?: return@runCatching
+                    val imgObj = cAttr.optJSONObject("image")
+                    val img = imgObj?.optString("medium")?.cleanText()
+                        ?: imgObj?.optString("original")?.cleanText()
+                    add(
+                        AnimeCharacter(
+                            name = name,
+                            role = if (casting.optJSONObject("attributes")?.optBoolean("featured") == true) "MAIN" else "SUPPORTING",
+                            imageUrl = img
+                        )
                     )
-                )
+                }
             }
         }
     }
 
     private fun parseEpisodes(raw: String): List<AnimeEpisode> {
-        val root = JSONObject(raw)
+        val root = runCatching { JSONObject(raw) }.getOrNull() ?: return emptyList()
         val arr = root.optJSONArray("data") ?: return emptyList()
-        return List(arr.length()) { i ->
-            val eAttr = arr.getJSONObject(i).optJSONObject("attributes")
-            AnimeEpisode(
-                number = eAttr?.optInt("number", i + 1) ?: (i + 1),
-                title = eAttr?.optString("canonicalTitle")?.takeIf { it.isNotBlank() && it != "null" },
-                airDate = eAttr?.optString("airdate")?.takeIf { it.isNotBlank() && it != "null" }
-            )
+        return buildList {
+            for (i in 0 until arr.length()) {
+                runCatching {
+                    val eAttr = arr.optJSONObject(i)?.optJSONObject("attributes")
+                    add(
+                        AnimeEpisode(
+                            number = eAttr?.optInt("number", i + 1) ?: (i + 1),
+                            title = eAttr?.optString("canonicalTitle")?.cleanText(),
+                            airDate = eAttr?.optString("airdate")?.cleanText()
+                        )
+                    )
+                }
+            }
         }.sortedBy { it.number }
     }
 
     private fun parseAnimeList(raw: String, limit: Int): PageResult<Anime> {
-        val root = JSONObject(raw)
+        val root = runCatching { JSONObject(raw) }.getOrElse {
+            throw TerminalApiException(500, "ERR KT // MALFORMED JSON RESPONSE")
+        }
         val included = buildIncludedMap(root.optJSONArray("included"))
         val arr = root.optJSONArray("data") ?: JSONArray()
-        val list = List(arr.length()) {
-            parseAnimeResource(arr.getJSONObject(it), included, includeDeep = false)
+        val list = buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                runCatching {
+                    val obj = arr.optJSONObject(i) ?: return@runCatching
+                    add(parseAnimeResource(obj, included, includeDeep = false))
+                }.onFailure {
+                    HttpDebugLog.recordError("KT SKIP BAD ITEM #$i: ${it.message}")
+                }
+            }
         }
         val nextLink = root.optJSONObject("links")?.optString("next")
         val hasNext = !nextLink.isNullOrBlank() && nextLink != "null" && list.size >= limit
@@ -293,7 +340,7 @@ object KitsuProvider {
         if (arr == null) return emptyMap()
         val map = HashMap<String, JSONObject>(arr.length())
         for (i in 0 until arr.length()) {
-            val obj = arr.getJSONObject(i)
+            val obj = arr.optJSONObject(i) ?: continue
             map["${obj.optString("type")}:${obj.optString("id")}"] = obj
         }
         return map
@@ -304,31 +351,31 @@ object KitsuProvider {
         included: Map<String, JSONObject>,
         includeDeep: Boolean
     ): Anime {
-        val id = res.getString("id")
-        val attr = res.getJSONObject("attributes")
+        val id = res.optString("id").cleanText() ?: error("Missing Kitsu id")
+        val attr = res.optJSONObject("attributes") ?: error("Missing Kitsu attributes")
         val titles = attr.optJSONObject("titles")
         val posterObj = attr.optJSONObject("posterImage")
         val coverObj = attr.optJSONObject("coverImage")
 
         val avgRatingStr = attr.optString("averageRating")
-        val score = avgRatingStr.toDoubleOrNull()?.div(10.0)
+        val score = avgRatingStr.toDoubleOrNull()?.takeIf { !it.isNaN() && it > 0 }?.div(10.0)
 
         val rels = res.optJSONObject("relationships")
         val genres = mutableListOf<String>()
         rels?.optJSONObject("categories")?.optJSONArray("data")?.let { arr ->
             for (i in 0 until arr.length()) {
-                val ref = arr.getJSONObject(i)
+                val ref = arr.optJSONObject(i) ?: continue
                 val cat = included["categories:${ref.optString("id")}"]
-                val title = cat?.optJSONObject("attributes")?.optString("title")
+                val title = cat?.optJSONObject("attributes")?.optString("title")?.cleanText()
                 if (!title.isNullOrBlank()) genres.add(title)
             }
         }
         if (genres.isEmpty()) {
             rels?.optJSONObject("genres")?.optJSONArray("data")?.let { arr ->
                 for (i in 0 until arr.length()) {
-                    val ref = arr.getJSONObject(i)
+                    val ref = arr.optJSONObject(i) ?: continue
                     val g = included["genres:${ref.optString("id")}"]
-                    val name = g?.optJSONObject("attributes")?.optString("name")
+                    val name = g?.optJSONObject("attributes")?.optString("name")?.cleanText()
                     if (!name.isNullOrBlank()) genres.add(name)
                 }
             }
@@ -342,18 +389,20 @@ object KitsuProvider {
         if (includeDeep && rels != null) {
             rels.optJSONObject("animeProductions")?.optJSONArray("data")?.let { arr ->
                 for (i in 0 until arr.length()) {
-                    val prod = included["animeProductions:${arr.getJSONObject(i).optString("id")}"]
+                    val idStr = arr.optJSONObject(i)?.optString("id") ?: continue
+                    val prod = included["animeProductions:$idStr"]
                     val producerRef = prod?.optJSONObject("relationships")?.optJSONObject("producer")?.optJSONObject("data")
                     val producer = producerRef?.let { included["producers:${it.optString("id")}"] }
-                    val name = producer?.optJSONObject("attributes")?.optString("name")
+                    val name = producer?.optJSONObject("attributes")?.optString("name")?.cleanText()
                     if (!name.isNullOrBlank()) studios.add(name)
                 }
             }
 
             rels.optJSONObject("streamingLinks")?.optJSONArray("data")?.let { arr ->
                 for (i in 0 until arr.length()) {
-                    val linkObj = included["streamingLinks:${arr.getJSONObject(i).optString("id")}"]
-                    val url = linkObj?.optJSONObject("attributes")?.optString("url")
+                    val idStr = arr.optJSONObject(i)?.optString("id") ?: continue
+                    val linkObj = included["streamingLinks:$idStr"]
+                    val url = linkObj?.optJSONObject("attributes")?.optString("url")?.cleanText()
                     if (!url.isNullOrBlank()) {
                         val host = runCatching { java.net.URI(url).host?.removePrefix("www.") ?: "STREAM" }.getOrDefault("STREAM")
                         links.add(ExternalLinkItem(host.uppercase(), url))
@@ -363,7 +412,8 @@ object KitsuProvider {
 
             rels.optJSONObject("mappings")?.optJSONArray("data")?.let { arr ->
                 for (i in 0 until arr.length()) {
-                    val mObj = included["mappings:${arr.getJSONObject(i).optString("id")}"]
+                    val idStr = arr.optJSONObject(i)?.optString("id") ?: continue
+                    val mObj = included["mappings:$idStr"]
                     val mAttr = mObj?.optJSONObject("attributes") ?: continue
                     val extSite = mAttr.optString("externalSite")
                     val extId = mAttr.optString("externalId").toIntOrNull() ?: continue
@@ -375,16 +425,22 @@ object KitsuProvider {
             }
         }
 
-        val ytId = attr.optString("youtubeVideoId").takeIf { it.isNotBlank() && it != "null" }
+        val ytId = attr.optString("youtubeVideoId").cleanText()
         val statusNormalized = when (attr.optString("status")) {
             "current" -> "AIRING"
             "finished" -> "FINISHED"
-            "upcoming" -> "UPCOMING"
-            "tba" -> "UPCOMING"
+            "upcoming", "tba" -> "UPCOMING"
             else -> attr.optString("status").uppercase().takeIf { it.isNotBlank() && it != "NULL" }
         }
-        val startDate = attr.optString("startDate").takeIf { it.isNotBlank() && it != "null" }
+        val startDate = attr.optString("startDate").cleanText()
         val year = startDate?.take(4)?.toIntOrNull()
+
+        val pSmall = posterObj?.optString("small")?.cleanText().orEmpty()
+            .ifBlank { posterObj?.optString("tiny")?.cleanText().orEmpty() }
+        val pMed = posterObj?.optString("medium")?.cleanText().orEmpty().ifBlank { pSmall }
+        val pLarge = posterObj?.optString("large")?.cleanText().orEmpty()
+            .ifBlank { posterObj?.optString("original")?.cleanText().orEmpty() }
+            .ifBlank { pMed }
 
         return Anime(
             uid = "kitsu:$id",
@@ -394,35 +450,38 @@ object KitsuProvider {
             anilistId = anilistId,
             kitsuId = id,
             title = AnimeTitle(
-                romaji = titles?.optString("en_jp")?.takeIf { it.isNotBlank() && it != "null" }
-                    ?: attr.optString("canonicalTitle").takeIf { it.isNotBlank() },
-                english = titles?.optString("en")?.takeIf { it.isNotBlank() && it != "null" },
-                native = titles?.optString("ja_jp")?.takeIf { it.isNotBlank() && it != "null" }
+                romaji = titles?.optString("en_jp")?.cleanText()
+                    ?: attr.optString("canonicalTitle").cleanText(),
+                english = titles?.optString("en")?.cleanText(),
+                native = titles?.optString("ja_jp")?.cleanText()
             ),
             poster = AnimePoster(
-                small = posterObj?.optString("small").orEmpty().ifBlank { posterObj?.optString("tiny").orEmpty() },
-                medium = posterObj?.optString("medium").orEmpty(),
-                large = posterObj?.optString("large").orEmpty().ifBlank { posterObj?.optString("original").orEmpty() }
+                small = pSmall,
+                medium = pMed,
+                large = pLarge
             ),
-            banner = coverObj?.optString("large")?.takeIf { it.isNotBlank() && it != "null" }
-                ?: coverObj?.optString("original")?.takeIf { it.isNotBlank() && it != "null" },
-            synopsis = attr.optString("synopsis").takeIf { it.isNotBlank() && it != "null" },
+            banner = coverObj?.optString("large")?.cleanText()
+                ?: coverObj?.optString("original")?.cleanText(),
+            synopsis = attr.optString("synopsis").cleanText(),
             score = score,
-            rank = if (attr.isNull("ratingRank")) null else attr.optInt("ratingRank"),
-            popularity = if (attr.isNull("popularityRank")) null else attr.optInt("popularityRank"),
+            rank = if (attr.isNull("ratingRank")) null else attr.optInt("ratingRank").takeIf { it > 0 },
+            popularity = if (attr.isNull("popularityRank")) null else attr.optInt("popularityRank").takeIf { it > 0 },
             favorites = if (attr.isNull("favoritesCount")) null else attr.optInt("favoritesCount"),
             format = attr.optString("subtype").uppercase().takeIf { it.isNotBlank() && it != "NULL" },
             status = statusNormalized,
-            episodes = if (attr.isNull("episodeCount")) null else attr.optInt("episodeCount"),
-            durationMin = if (attr.isNull("episodeLength")) null else attr.optInt("episodeLength"),
+            episodes = if (attr.isNull("episodeCount")) null else attr.optInt("episodeCount").takeIf { it > 0 },
+            durationMin = if (attr.isNull("episodeLength")) null else attr.optInt("episodeLength").takeIf { it > 0 },
             year = year,
             startDate = startDate,
-            endDate = attr.optString("endDate").takeIf { it.isNotBlank() && it != "null" },
-            ageRating = attr.optString("ageRating").takeIf { it.isNotBlank() && it != "null" },
+            endDate = attr.optString("endDate").cleanText(),
+            ageRating = attr.optString("ageRating").cleanText(),
             genres = genres.distinct(),
             studios = studios.distinct(),
             trailerUrl = ytId?.let { "https://www.youtube.com/watch?v=$it" },
             externalLinks = links
         )
     }
+
+    private fun String?.cleanText(): String? =
+        this?.trim()?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
 }

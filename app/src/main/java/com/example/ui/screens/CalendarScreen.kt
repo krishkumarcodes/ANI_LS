@@ -248,7 +248,9 @@ fun CalendarScreen(
                         }
 
                         TuiPosterImage(
-                            url = item.anime.poster.thumb,
+                            poster = item.anime.poster,
+                            targetWidthDp = 44,
+                            isPinnedOffline = entry != null,
                             title = title,
                             coverColorHex = item.anime.poster.color,
                             modifier = Modifier.size(width = 44.dp, height = 62.dp)

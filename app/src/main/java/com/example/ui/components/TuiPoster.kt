@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,13 +25,17 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
+import coil.request.CachePolicy
 import coil.request.ImageRequest
+import com.example.data.model.AnimePoster
 import com.example.data.model.PosterFxMode
 import com.example.ui.theme.TuiTheme
+import kotlin.math.roundToInt
 
 fun parseHexColorOrNull(hex: String?): Color? {
     if (hex.isNullOrBlank()) return null
@@ -49,23 +54,49 @@ fun parseHexColorOrNull(hex: String?): Color? {
 
 @Composable
 fun TuiPosterImage(
-    url: String?,
+    url: String? = null,
     title: String,
     modifier: Modifier = Modifier,
+    poster: AnimePoster? = null,
+    targetWidthDp: Int = 140,
+    allowExtraLarge: Boolean = false,
+    isPinnedOffline: Boolean = false,
     coverColorHex: String? = null,
     contentScale: ContentScale = ContentScale.Crop,
     showBorder: Boolean = true
 ) {
     val colors = TuiTheme.colors
     val type = TuiTheme.type
-    val posterFx = TuiTheme.settings.posterFx
-    val placeholderBg = remember(coverColorHex, colors) {
-        parseHexColorOrNull(coverColorHex) ?: colors.surface2
-    }
-    var state by remember(url) { mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty) }
+    val settings = TuiTheme.settings
+    val net = TuiTheme.network
+    val dataSaverActive = TuiTheme.isDataSaverActive
+    val density = LocalDensity.current.density.coerceAtMost(2.0f)
 
-    val colorFilter = remember(posterFx) {
-        if (posterFx == PosterFxMode.MONO_DITHER) {
+    val resolvedUrl = remember(url, poster, targetWidthDp, settings.hdPostersMode, dataSaverActive, net.isWifi, allowExtraLarge) {
+        poster?.selectForWidth(
+            widthDp = targetWidthDp,
+            hdMode = settings.hdPostersMode,
+            dataSaverActive = dataSaverActive,
+            isWifi = net.isWifi,
+            allowExtraLarge = allowExtraLarge
+        )?.takeIf { it.isNotBlank() } ?: url
+    }
+
+    val effectiveHex = coverColorHex ?: poster?.color
+    val placeholderBg = remember(effectiveHex, colors) {
+        parseHexColorOrNull(effectiveHex) ?: colors.surface2
+    }
+
+    val requireTapToLoad = dataSaverActive && settings.tapToLoadImages && !isPinnedOffline && !allowExtraLarge
+    var tapLoaded by remember(resolvedUrl) { mutableStateOf(false) }
+    val shouldLoadNetwork = !resolvedUrl.isNullOrBlank() && (!requireTapToLoad || tapLoaded)
+
+    var state by remember(resolvedUrl, shouldLoadNetwork) {
+        mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
+    }
+
+    val colorFilter = remember(settings.posterFx) {
+        if (settings.posterFx == PosterFxMode.MONO_DITHER) {
             val bw = ColorMatrix().apply { setToSaturation(0f) }
             val contrast = 1.35f
             val t = (-0.5f * contrast + 0.5f) * 255f
@@ -91,6 +122,23 @@ fun TuiPosterImage(
             .ifBlank { "??" }
     }
 
+    val targetPxW = remember(targetWidthDp, density) { (targetWidthDp * density).roundToInt().coerceIn(80, 900) }
+    val targetPxH = remember(targetPxW) { (targetPxW * 1.42f).roundToInt() }
+    val context = LocalContext.current
+
+    val imageRequest = remember(resolvedUrl, targetPxW, targetPxH, net.isOnline) {
+        if (resolvedUrl.isNullOrBlank()) null
+        else ImageRequest.Builder(context)
+            .data(resolvedUrl)
+            .size(targetPxW, targetPxH)
+            .allowRgb565(true)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .networkCachePolicy(if (net.isOnline) CachePolicy.ENABLED else CachePolicy.READ_ONLY)
+            .crossfade(140)
+            .build()
+    }
+
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(2.dp))
@@ -98,15 +146,17 @@ fun TuiPosterImage(
             .then(
                 if (showBorder) Modifier.border(1.dp, colors.line, RoundedCornerShape(2.dp))
                 else Modifier
+            )
+            .then(
+                if (requireTapToLoad && !tapLoaded && !resolvedUrl.isNullOrBlank()) {
+                    Modifier.clickable { tapLoaded = true }
+                } else Modifier
             ),
         contentAlignment = Alignment.Center
     ) {
-        if (!url.isNullOrBlank()) {
+        if (shouldLoadNetwork && imageRequest != null) {
             AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(url)
-                    .crossfade(160)
-                    .build(),
+                model = imageRequest,
                 contentDescription = title,
                 contentScale = contentScale,
                 colorFilter = colorFilter,
@@ -115,7 +165,29 @@ fun TuiPosterImage(
             )
         }
 
-        if (url.isNullOrBlank() || state is AsyncImagePainter.State.Error) {
+        if (requireTapToLoad && !tapLoaded && !resolvedUrl.isNullOrBlank()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.surface2.copy(alpha = 0.92f))
+                    .padding(6.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "[ LOAD IMAGE ]",
+                    style = type.microLabel,
+                    color = colors.accent,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = initials,
+                    style = type.h2,
+                    color = colors.ink,
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else if (resolvedUrl.isNullOrBlank() || state is AsyncImagePainter.State.Error) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -140,9 +212,9 @@ fun TuiPosterImage(
         } else if (state is AsyncImagePainter.State.Loading) {
             TuiBlockSpinner(color = colors.ink)
         } else if (state is AsyncImagePainter.State.Success) {
-            // Subtle halftone/dot overlay
-            val dotAlpha = if (posterFx == PosterFxMode.MONO_DITHER) 0.18f else 0.07f
-            val dotStep = if (posterFx == PosterFxMode.MONO_DITHER) 4.dp else 6.dp
+            // Pure vector halftone overlay (no extra image requests)
+            val dotAlpha = if (settings.posterFx == PosterFxMode.MONO_DITHER) 0.18f else 0.07f
+            val dotStep = if (settings.posterFx == PosterFxMode.MONO_DITHER) 4.dp else 6.dp
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val step = dotStep.toPx()
                 val dotColor = colors.ink.copy(alpha = dotAlpha)

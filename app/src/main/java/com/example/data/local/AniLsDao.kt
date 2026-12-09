@@ -71,6 +71,12 @@ interface ApiCacheDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(entity: ApiCacheEntity)
 
+    @Query("DELETE FROM api_cache WHERE cacheKey NOT IN (SELECT cacheKey FROM api_cache ORDER BY updatedAtMs DESC LIMIT :maxKeep)")
+    suspend fun pruneOldest(maxKeep: Int = 150)
+
+    @Query("SELECT COUNT(*) FROM api_cache")
+    suspend fun count(): Int
+
     @Query("DELETE FROM api_cache")
     suspend fun clearAll()
 }

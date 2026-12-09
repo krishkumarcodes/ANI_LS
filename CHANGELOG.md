@@ -5,7 +5,18 @@ Every release produces a preserved, versioned APK under [`apk/`](./apk) and on [
 
 ---
 
-## [1.0.1] — 2026-12-09 `[STABLE]`
+## [1.0.2] — 2026-12-09 `[STABLE]`
+**Artifact:** `apk/ANI_LS-v1.0.2-stable.apk` (`versionCode: 3`, `20M`, SHA-256: `0e5cb8c8f4e7fac84508c7aaf942bbadbefd9b6dd9561954f8c31771a91cfb28`)
+
+### Optimized, Hardened & Added
+- **Networking & Resilience (`NetworkClient`, `NetworkMonitor`, Providers):** Added per-provider token buckets + `USER`/`BACKGROUND` priority queuing (`AL <= 30/min`, `JIKAN >= 400ms`, `KITSU <= 5/s`), reactive `ConnectivityManager` offline fast-fail, in-flight request deduplication, jittered exponential retries (`600ms/1500ms/3500ms`), and 3-failure -> 60s cooldown + half-open circuit breakers.
+- **Minimal Payloads & Lazy Loading (~65–88% Data Reduction):** Split list queries (`LIST_CARD_FIELDS` on AniList, sparse `fields[anime]` on Kitsu) from Detail Core + lazy sections (`Characters`, `Relations & Recs`, `Episodes`, `Pictures`, and explicit `[ COMPARE SOURCES ]`), staggered Home waves, enforced min-2-char search with sequence guard, and implemented TTL matrix (`5m` search .. `7d` genres) with `v2:` schema keys and 150-row Room LRU pruning.
+- **Width-Aware Images & Data Saver:** Replaced `.best` card loading with `AnimePoster.selectForWidth(...)`, capped Coil decode concurrency (`6 max / 4 per host`) + `RGB_565` + configurable LRU disk cache (**50 / 120 / 250 / 500 MB**, default **120 MB**), added full-screen HD poster viewer, plus **Data Saver (`AUTO | ON | OFF`)**, **HD Posters (`WIFI ONLY | ALWAYS | NEVER`)**, and **Tap-to-Load** gallery controls.
+- **Crash-Proofing, Battery & `SYS > DEBUG` Lab:** Added uncaught exception breadcrumbs (`PREV CRASH`), safe per-item JSON parsers, `TuiSafeErrorCard` recovery panels, `Lifecycle.State.STARTED` countdown tickers, `300ms` coalesced episode writes, and a new `SYS > DEBUG` tab with 100-entry HTTP ring buffer, byte/provider telemetry, and `MOCK_FAIL` (`429 | 500 | MALFORMED`) toggles. See [`OPTIMIZATION_AUDIT.md`](./OPTIMIZATION_AUDIT.md).
+
+---
+
+## [1.0.1] — 2026-12-09 `[ARCHIVED]`
 **Artifact:** `apk/ANI_LS-v1.0.1-stable.apk` (`versionCode: 2`, `20M`, SHA-256: `41d660ef412a9f39575a2bfb3b3f3f6087700934d5067b02b3b2b5c53e898972`)
 
 ### Fixed & Optimized

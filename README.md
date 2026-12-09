@@ -13,8 +13,8 @@
   <a href="https://github.com/krishkumarcodes/ANI_LS/releases/latest">
     <img src="https://img.shields.io/github/v/release/krishkumarcodes/ANI_LS?label=STABLE%20RELEASE&color=D2461C&labelColor=0E0E0C&style=for-the-badge" alt="Latest Release" />
   </a>
-  <a href="https://github.com/krishkumarcodes/ANI_LS/releases/download/v1.0.1/ANI_LS-v1.0.1-stable.apk">
-    <img src="https://img.shields.io/badge/DOWNLOAD-APK%20v1.0.1-2F6B3A?style=for-the-badge&logo=android&logoColor=white&labelColor=0E0E0C" alt="Download APK" />
+  <a href="https://github.com/krishkumarcodes/ANI_LS/releases/download/v1.0.2/ANI_LS-v1.0.2-stable.apk">
+    <img src="https://img.shields.io/badge/DOWNLOAD-APK%20v1.0.2-2F6B3A?style=for-the-badge&logo=android&logoColor=white&labelColor=0E0E0C" alt="Download APK" />
   </a>
   <a href="./LICENSE">
     <img src="https://img.shields.io/github/license/krishkumarcodes/ANI_LS?label=LICENSE&color=1A1A17&labelColor=E4E0D3&style=for-the-badge" alt="MIT License" />
@@ -46,7 +46,7 @@
   <a href="#-download-stable-apk">Download APK</a> •
   <a href="#-visual-design--themes">Themes</a> •
   <a href="#-feature-cards">Features</a> •
-  <a href="#-multi-source-architecture">APIs</a> •
+  <a href="#-multi-source-architecture">APIs &amp; Optimization</a> •
   <a href="#-automated-apk-archive--changelog">Releases</a> •
   <a href="#-live-star-history--activity">Star History</a> •
   <a href="#-developer">Developer</a>
@@ -67,14 +67,15 @@
     <td align="center" width="320">
       <br/>
       <strong>LATEST STABLE BUILD</strong><br/>
-      <code>v1.0.1</code> · Android 7.0+ (API 24–36)<br/><br/>
-      <a href="https://github.com/krishkumarcodes/ANI_LS/releases/download/v1.0.1/ANI_LS-v1.0.1-stable.apk">
-        <img src="https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20STABLE%20APK-v1.0.1%20(~20%20MB)-D2461C?style=for-the-badge&labelColor=0E0E0C" alt="Download Stable APK v1.0.1" />
+      <code>v1.0.2</code> · Android 7.0+ (API 24–36)<br/><br/>
+      <a href="https://github.com/krishkumarcodes/ANI_LS/releases/download/v1.0.2/ANI_LS-v1.0.2-stable.apk">
+        <img src="https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20STABLE%20APK-v1.0.2%20(20%20MB)-D2461C?style=for-the-badge&labelColor=0E0E0C" alt="Download Stable APK v1.0.2" />
       </a><br/><br/>
-      <a href="./apk/ANI_LS-v1.0.1-stable.apk">Direct Repo APK (<code>apk/ANI_LS-v1.0.1-stable.apk</code>)</a> · <a href="./CHANGELOG.md">Changelog</a>
+      <a href="./apk/ANI_LS-v1.0.2-stable.apk">Direct Repo APK (<code>apk/ANI_LS-v1.0.2-stable.apk</code>)</a><br/>
+      <a href="./CHANGELOG.md">Changelog</a> · <a href="./OPTIMIZATION_AUDIT.md">Optimization Audit</a>
       <br/><br/>
     </td>
-    <td width="460">
+    <td width="480">
       <strong>RELEASE ARCHIVE (<code>apk/</code>)</strong><br/><br/>
       <table>
         <thead>
@@ -87,10 +88,16 @@
         </thead>
         <tbody>
           <tr>
-            <td><code>v1.0.1</code></td>
+            <td><code>v1.0.2</code></td>
             <td><strong><code>STABLE</code></strong></td>
+            <td><a href="./apk/ANI_LS-v1.0.2-stable.apk"><code>ANI_LS-v1.0.2-stable.apk</code></a></td>
+            <td><a href="./CHANGELOG.md#102--2026-12-09-stable">Optimization &amp; Data Efficiency</a></td>
+          </tr>
+          <tr>
+            <td><code>v1.0.1</code></td>
+            <td><code>ARCHIVED</code></td>
             <td><a href="./apk/ANI_LS-v1.0.1-stable.apk"><code>ANI_LS-v1.0.1-stable.apk</code></a></td>
-            <td><a href="./CHANGELOG.md#101--2026-12-09-stable">Server &amp; Search Fixes</a></td>
+            <td><a href="./CHANGELOG.md#101--2026-12-09-archived">Server &amp; Search Fixes</a></td>
           </tr>
           <tr>
             <td><code>v1.0.0</code></td>
@@ -130,7 +137,7 @@
     </td>
     <td width="33%" valign="top">
       <strong>◈ Tactile Surface FX</strong><br/>
-      24dp graph-paper grid canvas, toggleable film grain &amp; scanlines, halftone or <code>MONO DITHER</code> poster FX, segmented <code>▮▮▮▯</code> bars, and haptic feedback.
+      24dp graph-paper grid canvas, film grain (auto-paused in Data Saver &amp; reduced motion), CRT scanlines, halftone or <code>MONO DITHER</code> poster FX, segmented <code>▮▮▮▯</code> bars, and haptics.
     </td>
   </tr>
 </table>
@@ -144,20 +151,20 @@
     <td width="50%" valign="top">
       <h3><code>HOM</code> // Home Dashboard</h3>
       <ul>
-        <li>Big <code>Doto</code> live weekday header &amp; ticking device clock</li>
-        <li><strong>Continue Watching</strong> carousel with inline <code>[ +1 EP ]</code> &amp; undo toast</li>
+        <li>Big <code>Doto</code> live weekday header &amp; lifecycle-aware clock</li>
+        <li><strong>Continue Watching</strong> carousel with 300ms-coalesced <code>[ +1 EP ]</code> &amp; undo toast</li>
         <li><strong>Airing Today</strong> timeline with live countdowns (<code>IN 03h 12m</code>)</li>
-        <li>Trending, This Season (derived from date), Top Rated &amp; Most Popular</li>
-        <li>Library telemetry strip + pull-to-refresh (<code>[ REFRESHING ▖ ]</code>)</li>
+        <li>Staged Wave 1/Wave 2 feed: Trending, Season, Top Rated, Most Popular</li>
+        <li>Non-blocking <code>&lt;= 1.1s</code> boot splash + <code>[OFFLINE]</code>/<code>[SAVER]</code> indicators</li>
       </ul>
     </td>
     <td width="50%" valign="top">
       <h3><code>FND</code> // Search &amp; Discovery</h3>
       <ul>
-        <li>Sticky terminal search bar (<code>&gt; search anime_</code>) with 400ms debounce</li>
-        <li>Recent search chips (last 10) with instant rerun &amp; <code>[CLEAR]</code></li>
+        <li>Sticky terminal search bar (<code>&gt; search anime_</code>) with 400ms debounce &amp; 2-char minimum</li>
+        <li>Out-of-order response sequence guard + recent search chips (<code>[CLEAR]</code>)</li>
         <li>Multi-facet <strong>Filter Sheet</strong> (Format, Status, Season, Year, Genres, Sort, Min Score)</li>
-        <li>3 view modes: <code>GRID</code> · <code>LIST</code> · <code>TABLE</code> (persisted)</li>
+        <li>3 view modes: <code>GRID</code> · <code>LIST</code> · <code>TABLE</code> with width-aware poster sizing</li>
         <li>Infinite scroll pagination + <code>[ LOAD MORE ]</code> fallback</li>
       </ul>
     </td>
@@ -169,7 +176,7 @@
         <li>Status tabs (<code>ALL | WATCH | DONE | HOLD | DROP | PLAN</code>) with counts</li>
         <li>Swipe-left for <code>+1 EP</code>, swipe-right for quick status/score sheet</li>
         <li>Auto-prompt <code>[ MARK COMPLETED ]</code> when progress reaches total</li>
-        <li>Full offline metadata snapshots + Coil 64 MB disk poster cache</li>
+        <li>Pinned offline metadata + configurable Coil LRU poster cache (<strong>50–500 MB</strong>)</li>
         <li>Zero-permission SAF export (<strong>JSON</strong> &amp; <strong>MAL XML</strong>) and import (Merge/Replace)</li>
       </ul>
     </td>
@@ -178,7 +185,7 @@
       <ul>
         <li><code>MON–SUN</code> day strip with today highlighted &amp; week shift arrows</li>
         <li>Converted automatically to your device's local timezone</li>
-        <li><code>ALL | MY LIST</code> filter toggle</li>
+        <li><code>ALL | MY LIST</code> filter toggle with idle Wi-Fi adjacent-day prefetch</li>
         <li>Entries in <code>WATCHING</code> pinned to the top with an accent dot</li>
         <li>Quick <code>[ + ]</code> add directly from the airing timeline</li>
       </ul>
@@ -188,19 +195,19 @@
     <td width="50%" valign="top">
       <h3><code>DTL</code> // Deep Anime Detail</h3>
       <ul>
-        <li>Hero banner + bracketed poster (<code>┌ ┐ └ ┘</code>) + native <code>DotGothic16</code> title</li>
-        <li>Lazy <strong>Cross-Source Scores</strong> comparing <code>AL</code>, <code>MAL</code>, and <code>KT</code></li>
+        <li>Hero banner (skipped in Data Saver) + bracketed poster + full-screen HD viewer</li>
+        <li>On-demand <strong><code>[ COMPARE SOURCES ]</code></strong> comparing <code>AL</code>, <code>MAL</code>, and <code>KT</code></li>
+        <li>Lazy-loaded <code>Characters</code>, <code>Relations &amp; Recs</code>, <code>Episodes</code> &amp; <code>Pictures</code> with safe retry cards</li>
         <li><strong>Next Episode</strong> local notification reminder or <code>.ics</code> calendar export</li>
-        <li>Episode checklist synced to progress, characters &amp; VAs, relations, trailers</li>
         <li>Editable <strong>MY ENTRY</strong> panel: status, stepper, 10-seg score, dates, notes</li>
       </ul>
     </td>
     <td width="50%" valign="top">
-      <h3><code>SYS</code> + <code>&gt;_</code> // Stats, Settings &amp; CLI</h3>
+      <h3><code>SYS</code> + <code>DEBUG</code> + <code>&gt;_</code> // Telemetry &amp; CLI</h3>
       <ul>
-        <li>Equalizer-style 1–10 score distribution histogram &amp; genre <code>SegBar</code>s</li>
-        <li>12-week watch activity heatmap rendered in block glyphs (<code>░▒▓█</code>)</li>
-        <li>Live theme swatches, font preview menu, poster FX, adult gate, double-confirm reset</li>
+        <li>Equalizer-style 1–10 score histogram, genre <code>SegBar</code>s &amp; 12-week <code>░▒▓█</code> heatmap</li>
+        <li><strong>Data Saver</strong> (<code>AUTO | ON | OFF</code>), <strong>HD Posters</strong> (<code>WIFI ONLY | ALWAYS | NEVER</code>), <strong>Tap-to-Load</strong> &amp; cache cap</li>
+        <li><strong><code>SYS &gt; DEBUG</code></strong> tab: live network &amp; session byte counter, per-provider metrics, <code>MOCK_FAIL</code> toggles &amp; 100-entry HTTP log</li>
         <li>Collapsible <strong>Command Bar</strong> (<code>&gt;_</code>): <code>search</code>, <code>src</code>, <code>theme</code>, <code>font</code>, <code>list</code>, <code>random</code>, <code>export</code>, <code>import</code>, <code>help</code></li>
       </ul>
     </td>
@@ -209,24 +216,26 @@
 
 ---
 
-## 🌐 Multi-Source Architecture
+## 🌐 Multi-Source Architecture & Optimization
 
-All three providers adapt into a unified `Anime` domain model via `AnimeRepository`—zero API keys, zero login, zero backend:
+All three providers adapt into a unified `Anime` domain model via `AnimeRepository`—zero API keys, zero login, zero backend. See [`OPTIMIZATION_AUDIT.md`](./OPTIMIZATION_AUDIT.md) for pre/post `v1.0.2` wire-size and memory benchmarks (**-65% to -88% data reduction**).
 
 ```text
-  UI / ViewModels ──▶ AnimeRepository (Cache + Fallback Chain)
+  UI / ViewModels ──▶ AnimeRepository (v2 TTL Cache + 3-Fail Circuit Breaker)
                              │
-          ┌──────────────────┼──────────────────┐
-          ▼                  ▼                  ▼
-   AniListProvider     JikanProvider      KitsuProvider
-  (GraphQL, 429 RL)   (REST, 390ms Queue) (JSON:API Sideload)
+                             ▼
+     NetworkClient (Token Buckets + USER/BG Priority + In-Flight Dedupe)
+           ┌─────────────────┼─────────────────┐
+           ▼                 ▼                 ▼
+    AniListProvider     JikanProvider     KitsuProvider
+     (<= 30 req/min)    (>= 400ms / 3rps)   (<= 5 req/sec)
 ```
 
-| Provider | Protocol | Rate-Limit Strategy | Strengths |
+| Provider | Protocol | Rate-Limit &amp; Payload Strategy | Strengths |
 | :--- | :--- | :--- | :--- |
-| **AniList** `[AL]` | GraphQL (`graphql.anilist.co`) | `Retry-After` backoff on HTTP 429 | Rich metadata, cover hex palette, airing schedules |
-| **Jikan / MAL** `[MAL]` | REST v4 (`api.jikan.moe/v4`) | `Mutex` 390ms throttled queue + retries | MAL rank/scores, episode lists, pictures |
-| **Kitsu** `[KT]` | JSON:API (`kitsu.io/api/edge`) | Exponential backoff + MAL ID mapping | Fast edge catalog, streaming links |
+| **AniList** `[AL]` | GraphQL (`graphql.anilist.co`) | `<= 30/min` bucket, `Retry-After` jitter backoff, minimal `LIST_CARD_FIELDS` | Rich metadata, cover hex palette, airing schedules |
+| **Jikan / MAL** `[MAL]` | REST v4 (`api.jikan.moe/v4`) | `>= 400ms` min spacing (`<= 60/min`), lazy Detail sub-sections, 3-fail 60s breaker | MAL rank/scores, episode lists, gallery pictures |
+| **Kitsu** `[KT]` | JSON:API (`kitsu.io/api/edge`) | `<= 5/s` bucket, sparse `fields[anime]`, hyphenated genre slug normalization | Fast edge catalog, MAL ID cross-mapping, streaming links |
 
 ---
 
@@ -241,9 +250,9 @@ All compiled APKs are stored inside [`./apk/`](./apk/) and tracked automatically
    Compiles the app and writes `apk/ANI_LS-v<versionName>-stable.apk` while keeping all earlier versioned APKs intact.
 2. **Release Automation Script (`./scripts/release.sh`):**
    ```bash
-   ./scripts/release.sh 1.0.1 "Your release summary"
+   ./scripts/release.sh 1.0.2 "Your release summary"
    ```
-   Automatically increments `versionCode`, updates `versionName`, runs unit & Robolectric tests, compiles `apk/ANI_LS-v1.0.1-stable.apk`, calculates SHA-256, and prepends a formatted entry to `CHANGELOG.md`.
+   Automatically increments `versionCode`, updates `versionName`, runs unit & Robolectric tests, compiles `apk/ANI_LS-v1.0.2-stable.apk`, calculates SHA-256, and prepends a formatted entry to `CHANGELOG.md`.
 3. **GitHub Actions (`.github/workflows/release-apk.yml`):**
    Pushing any `v*` tag automatically runs `./gradlew :app:testDebugUnitTest :app:archiveStableApk` and publishes a GitHub Release marked **`Latest` / `Stable`** with the APK attached.
 
@@ -267,7 +276,7 @@ All compiled APKs are stored inside [`./apk/`](./apk/) and tracked automatically
 git clone https://github.com/krishkumarcodes/ANI_LS.git
 cd ANI_LS
 
-# Run unit & Robolectric persistence tests
+# Run unit & Robolectric persistence & network resilience tests
 ./gradlew :app:testDebugUnitTest
 
 # Compile & archive versioned APK into ./apk/
@@ -301,26 +310,82 @@ If you enjoy **ANI_LS**, drop a **⭐ Star** on the repository to support open-s
 ## 👨‍💻 Developer
 
 <div align="center">
+
 <table>
   <tr>
-    <td width="110" align="center">
-      <img src="https://avatars.githubusercontent.com/u/300054279?v=4" width="88" alt="Showden Avatar" /><br/>
-      <sub><strong>@krishkumarcodes</strong></sub>
+    <td colspan="2" align="left">
+      <code>┌──(showden@krishkumarcodes)──[~/workspace/ANI_LS]</code><br/>
+      <code>└─$ cat ./profile.sys --format=tui</code>
     </td>
-    <td width="580">
-      <h3>Showden</h3>
-      <p><em>B.Tech CSE | Frontend &amp; Android Developer</em></p>
+  </tr>
+  <tr>
+    <td width="170" align="center" valign="top">
+      <br/>
+      <a href="https://github.com/krishkumarcodes">
+        <img src="https://avatars.githubusercontent.com/u/300054279?v=4" width="112" alt="Showden Avatar" />
+      </a>
+      <br/><br/>
+      <strong>Showden</strong><br/>
+      <a href="https://github.com/krishkumarcodes"><code>@krishkumarcodes</code></a><br/><br/>
+      <img src="https://img.shields.io/badge/STATUS-ACTIVE%20MAINTAINER-2F6B3A?style=flat-square&labelColor=0E0E0C" alt="Active Maintainer" />
+    </td>
+    <td width="610" valign="top">
+      <br/>
+      <strong>B.Tech CSE · Android &amp; Frontend Systems Engineer</strong><br/>
+      <sub>Designing zero-bloat, offline-first, terminal-inspired applications &amp; resilient mobile architectures.</sub>
+      <br/><br/>
+      <table>
+        <tr>
+          <td><code>ROLE</code></td>
+          <td>Creator &amp; Lead Maintainer of <strong>ANI_LS</strong></td>
+        </tr>
+        <tr>
+          <td><code>FOCUS</code></td>
+          <td>Jetpack Compose M3 · Offline-First Room/SQLite · Multi-Source API Resilience</td>
+        </tr>
+        <tr>
+          <td><code>DESIGN ETHOS</code></td>
+          <td>Typography-first interfaces, honest data telemetry, zero dark patterns</td>
+        </tr>
+        <tr>
+          <td><code>CONTACT</code></td>
+          <td><a href="mailto:krishkumarcodes@gmail.com"><code>krishkumarcodes@gmail.com</code></a> · <a href="https://github.com/krishkumarcodes"><code>github.com/krishkumarcodes</code></a></td>
+        </tr>
+      </table>
+      <br/>
+      <strong>CORE STACK</strong><br/>
       <p>
-        Creator &amp; maintainer of <strong>ANI_LS</strong>. Building crisp, offline-capable, open-source mobile &amp; web tools.
+        <img src="https://img.shields.io/badge/Kotlin-0E0E0C?style=flat-square&logo=kotlin&logoColor=D2461C" alt="Kotlin" />
+        <img src="https://img.shields.io/badge/Jetpack%20Compose-0E0E0C?style=flat-square&logo=jetpackcompose&logoColor=E8D9A8" alt="Jetpack Compose" />
+        <img src="https://img.shields.io/badge/Android%20SDK-0E0E0C?style=flat-square&logo=android&logoColor=2F6B3A" alt="Android SDK" />
+        <img src="https://img.shields.io/badge/OkHttp%20%2F%20Room-0E0E0C?style=flat-square&logo=sqlite&logoColor=E7E4DA" alt="OkHttp / Room" />
+        <img src="https://img.shields.io/badge/TypeScript-0E0E0C?style=flat-square&logo=typescript&logoColor=D2461C" alt="TypeScript" />
+        <img src="https://img.shields.io/badge/React-0E0E0C?style=flat-square&logo=react&logoColor=E8D9A8" alt="React" />
       </p>
       <p>
-        <a href="https://github.com/krishkumarcodes"><img src="https://img.shields.io/badge/GitHub-krishkumarcodes-0E0E0C?style=flat-square&logo=github" alt="GitHub" /></a>
-        <a href="mailto:krishkumarcodes@gmail.com"><img src="https://img.shields.io/badge/Email-krishkumarcodes%40gmail.com-D2461C?style=flat-square&logo=gmail&logoColor=white" alt="Email" /></a>
-        <a href="https://github.com/krishkumarcodes/ANI_LS/releases"><img src="https://img.shields.io/badge/Releases-ANI__LS-2F6B3A?style=flat-square" alt="Releases" /></a>
+        <a href="https://github.com/krishkumarcodes">
+          <img src="https://img.shields.io/badge/FOLLOW-%40krishkumarcodes-D2461C?style=for-the-badge&logo=github&logoColor=white&labelColor=0E0E0C" alt="Follow @krishkumarcodes" />
+        </a>
+        <a href="mailto:krishkumarcodes@gmail.com">
+          <img src="https://img.shields.io/badge/EMAIL-CONTACT%20DEV-1B1F4B?style=for-the-badge&logo=gmail&logoColor=white&labelColor=0E0E0C" alt="Email Showden" />
+        </a>
+        <a href="https://github.com/krishkumarcodes/ANI_LS/issues/new">
+          <img src="https://img.shields.io/badge/OPEN%20ISSUE-FEEDBACK-2F6B3A?style=for-the-badge&logo=github&logoColor=white&labelColor=0E0E0C" alt="Report Issue" />
+        </a>
       </p>
     </td>
   </tr>
 </table>
+
+<br/>
+
+<p>
+  <img src="https://github-readme-stats.vercel.app/api?username=krishkumarcodes&show_icons=true&bg_color=0E0E0C&title_color=D2461C&icon_color=D2461C&text_color=E7E4DA&border_color=2B2A26&hide_border=false" height="165" alt="Showden GitHub Stats" />
+  <img src="https://streak-stats.demolab.com?user=krishkumarcodes&background=0E0E0C&border=2B2A26&ring=D2461C&fire=D2461C&currStreakLabel=D2461C&sideLabels=E7E4DA&currStreakNum=E7E4DA&sideNums=E7E4DA&dates=8A877C" height="165" alt="Showden GitHub Streak" />
+</p>
+
+<img src="https://github-readme-activity-graph.vercel.app/graph?username=krishkumarcodes&bg_color=0E0E0C&color=E7E4DA&line=D2461C&point=E8D9A8&area=true&area_color=D2461C&hide_border=false&border_color=2B2A26" width="90%" alt="Showden Contribution Activity Graph" />
+
 </div>
 
 ---

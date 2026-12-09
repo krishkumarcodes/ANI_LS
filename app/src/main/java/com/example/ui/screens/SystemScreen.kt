@@ -18,11 +18,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,15 +31,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.api.MockFailMode
 import com.example.data.model.AnimeSource
 import com.example.data.model.AppFontOption
 import com.example.data.model.AppThemeMode
+import com.example.data.model.DataSaverMode
 import com.example.data.model.FontSizeScale
-import com.example.data.model.LibraryEntry
+import com.example.data.model.HdPostersMode
 import com.example.data.model.LibraryStatus
 import com.example.data.model.PosterFxMode
 import com.example.data.model.TitleLanguage
@@ -62,6 +65,7 @@ import com.example.ui.theme.toFontFamily
 import com.example.ui.viewmodel.AppViewModel
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 
 @Composable
@@ -72,13 +76,12 @@ fun SystemScreen(
     onTriggerExportXml: () -> Unit,
     onTriggerImportJson: () -> Unit
 ) {
-    val colors = TuiTheme.colors
-    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             TuiTabs(
-                tabs = listOf("STATS", "SETTINGS", "ABOUT"),
+                tabs = listOf("STATS", "SETTINGS", "DEBUG", "ABOUT"),
                 selectedIndex = selectedTab,
                 onSelect = { selectedTab = it }
             )
@@ -92,6 +95,7 @@ fun SystemScreen(
                 onTriggerExportXml = onTriggerExportXml,
                 onTriggerImportJson = onTriggerImportJson
             )
+            2 -> DebugTabContent(appViewModel = appViewModel)
             else -> AboutTabContent()
         }
     }
@@ -170,7 +174,6 @@ private fun StatsTabContent(appViewModel: AppViewModel) {
             }
         }
 
-        // Score distribution histogram (equalizer-style segmented vertical bars)
         item {
             TuiPanel(title = "SCORE DISTRIBUTION (1–10)") {
                 Row(
@@ -227,7 +230,6 @@ private fun StatsTabContent(appViewModel: AppViewModel) {
             }
         }
 
-        // Genre breakdown
         if (genreBreakdown.isNotEmpty()) {
             item {
                 TuiPanel(title = "GENRE BREAKDOWN") {
@@ -255,14 +257,12 @@ private fun StatsTabContent(appViewModel: AppViewModel) {
             }
         }
 
-        // Format split
         item {
             TuiPanel(title = "FORMAT SPLIT") {
                 TuiKVTable(rows = formatBreakdown.map { it.key to it.value.toString() })
             }
         }
 
-        // Activity heatmap (7 x 12 dot grid using ░▒▓█)
         item {
             TuiPanel(title = "ACTIVITY HEATMAP (LAST 12 WEEKS)") {
                 val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
@@ -322,15 +322,23 @@ private fun SettingsTabContent(
     val colors = TuiTheme.colors
     val type = TuiTheme.type
     val settings = TuiTheme.settings
+    val dataSaverActive = TuiTheme.isDataSaverActive
+    val imageCacheBytes by appViewModel.imageCacheBytes.collectAsStateWithLifecycle()
+    val sessionBytesUsed by appViewModel.sessionBytesUsed.collectAsStateWithLifecycle()
+
     var adultConfirmOpen by remember { mutableStateOf(false) }
     var resetConfirmStep by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(Unit) {
+        appViewModel.refreshImageCacheStats()
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Theme Switcher with preview swatches
+        // Theme Switcher
         item {
             TuiPanel(title = "THEME PALETTE") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -376,7 +384,95 @@ private fun SettingsTabContent(
             }
         }
 
-        // Font Menu with [OFL] tags & live preview
+        // Network, Data Saver & Image Cache Controls
+        item {
+            val cacheMbText = String.format(Locale.US, "%.1f", imageCacheBytes / (1024.0 * 1024.0))
+            val sessionMbText = String.format(Locale.US, "%.2f", sessionBytesUsed / (1024.0 * 1024.0))
+            TuiPanel(title = "NETWORK & DATA SAVER") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(text = "DATA SAVER", style = type.microLabel, color = colors.inkDim)
+                        Text(
+                            text = if (dataSaverActive) "[ ACTIVE ]" else "[ STANDARD ]",
+                            style = type.microLabel,
+                            color = if (dataSaverActive) colors.warn else colors.ok
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DataSaverMode.entries.forEach { mode ->
+                            TuiChip(
+                                label = mode.label,
+                                selected = settings.dataSaverMode == mode,
+                                onClick = { appViewModel.setDataSaverMode(mode) }
+                            )
+                        }
+                    }
+
+                    Text(text = "HD POSTERS", style = type.microLabel, color = colors.inkDim)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        HdPostersMode.entries.forEach { mode ->
+                            TuiChip(
+                                label = mode.label,
+                                selected = settings.hdPostersMode == mode,
+                                onClick = { appViewModel.setHdPostersMode(mode) }
+                            )
+                        }
+                    }
+
+                    SettingsToggleRow(
+                        label = "TAP-TO-LOAD IMAGES (UNDER DATA SAVER)",
+                        enabled = settings.tapToLoadImages,
+                        onToggle = { appViewModel.setTapToLoadImages(!settings.tapToLoadImages) }
+                    )
+
+                    Text(text = "IMAGE CACHE CAP (LRU)", style = type.microLabel, color = colors.inkDim)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(50, 120, 250, 500).forEach { mb ->
+                            TuiChip(
+                                label = "$mb MB",
+                                selected = settings.imageCacheMb == mb,
+                                onClick = { appViewModel.setImageCacheMb(mb) }
+                            )
+                        }
+                    }
+
+                    TuiDottedDivider()
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "CACHE: $cacheMbText MB / ${settings.imageCacheMb} MB",
+                                style = type.microLabel,
+                                color = colors.ink
+                            )
+                            Text(
+                                text = "DATA USED THIS SESSION: $sessionMbText MB",
+                                style = type.microLabel,
+                                color = colors.inkDim
+                            )
+                        }
+                        TuiBtn(
+                            label = "CLEAR IMAGES",
+                            onClick = { appViewModel.clearImageCache() },
+                            variant = TuiBtnVariant.OUTLINE
+                        )
+                    }
+                }
+            }
+        }
+
+        // Font Menu
         item {
             TuiPanel(title = "FONT FAMILY") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -556,7 +652,7 @@ private fun SettingsTabContent(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         TuiBtn(label = "IMPORT JSON", onClick = onTriggerImportJson, modifier = Modifier.weight(1f))
-                        TuiBtn(label = "CLEAR CACHE", onClick = { appViewModel.clearCache() }, modifier = Modifier.weight(1f))
+                        TuiBtn(label = "CLEAR API CACHE", onClick = { appViewModel.clearCache() }, modifier = Modifier.weight(1f))
                     }
                     TuiBtn(
                         label = "RESET ALL DATA",
@@ -620,6 +716,180 @@ private fun SettingsTabContent(
                     variant = TuiBtnVariant.ACCENT,
                     modifier = Modifier.weight(1f)
                 )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DebugTabContent(appViewModel: AppViewModel) {
+    val colors = TuiTheme.colors
+    val type = TuiTheme.type
+    val net = TuiTheme.network
+    val dataSaverActive = TuiTheme.isDataSaverActive
+    val logs by appViewModel.debugLogs.collectAsStateWithLifecycle()
+    val stats by appViewModel.providerStats.collectAsStateWithLifecycle()
+    val errors by appViewModel.appErrors.collectAsStateWithLifecycle()
+    val sessionBytes by appViewModel.sessionBytesUsed.collectAsStateWithLifecycle()
+    val mockFail by appViewModel.mockFailMode.collectAsStateWithLifecycle()
+
+    val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            val sessionMb = String.format(Locale.US, "%.2f MB", sessionBytes / (1024.0 * 1024.0))
+            TuiPanel(title = "HTTP DEBUG // NETWORK STATE", heroBrackets = true) {
+                TuiKVTable(
+                    rows = listOf(
+                        "CONNECTIVITY" to if (net.isOnline) (if (net.isWifi) "ONLINE (WIFI)" else "ONLINE (CELLULAR)") else "OFFLINE",
+                        "DATA SAVER" to if (dataSaverActive) "ACTIVE" else "OFF",
+                        "SESSION DATA USED" to sessionMb,
+                        "REQUESTS IN BUFFER" to "${logs.size} / 100"
+                    )
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TuiBtn(
+                        label = "PING SERVERS",
+                        onClick = { appViewModel.repingSources() },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TuiBtn(
+                        label = "CLEAR LOG",
+                        onClick = { appViewModel.clearDebugLog() },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        item {
+            TuiPanel(title = "MOCK_FAIL STRESS TEST HARNESS") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Inject artificial faults to verify fallback chains, retries & error boundaries:",
+                        style = type.microLabel,
+                        color = colors.inkDim
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        MockFailMode.entries.forEach { mode ->
+                            TuiChip(
+                                label = mode.label,
+                                selected = mockFail == mode,
+                                onClick = { appViewModel.setMockFailMode(mode) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            TuiPanel(title = "PROVIDER METRICS (REQ / HIT / FAIL / RETRY / KB)") {
+                if (stats.isEmpty()) {
+                    Text(text = "NO TRAFFIC RECORDED YET.", style = type.microLabel, color = colors.inkDim)
+                } else {
+                    TuiKVTable(
+                        rows = stats.entries.map { (src, st) ->
+                            val kb = st.bytes / 1024L
+                            src to "${st.requests} / ${st.cacheHits} / ${st.failures} / ${st.retries} / ${kb}KB"
+                        }
+                    )
+                }
+            }
+        }
+
+        if (errors.isNotEmpty()) {
+            item {
+                TuiPanel(title = "RECENT ERRORS & CRASH BREADCRUMBS (${errors.size})") {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        errors.take(10).forEach { err ->
+                            Text(
+                                text = "> $err",
+                                style = type.microLabel,
+                                color = colors.err
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = "LAST ${logs.size} REQUESTS (NEWEST FIRST)",
+                style = type.microLabel,
+                color = colors.inkDim
+            )
+        }
+
+        if (logs.isEmpty()) {
+            item {
+                TuiAsciiEmpty(
+                    title = "NO REQUESTS LOGGED",
+                    subtitle = "Browse Home, Find, or Detail to inspect live HTTP timings and cache hits."
+                )
+            }
+        } else {
+            items(logs, key = { it.id }) { row ->
+                val kb = String.format(Locale.US, "%.1fKB", row.bytes / 1024.0)
+                val badge = if (row.cacheHit) "HIT" else "NET"
+                val statusColor = when {
+                    row.cacheHit -> colors.ok
+                    row.status in 200..299 -> colors.ink
+                    else -> colors.err
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.surface, RoundedCornerShape(2.dp))
+                        .border(1.dp, colors.line, RoundedCornerShape(2.dp))
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "[${row.provider}] [$badge] HTTP ${row.status}",
+                            style = type.microLabel,
+                            color = statusColor
+                        )
+                        Text(
+                            text = "${row.durationMs}ms · $kb${if (row.retries > 0) " · R${row.retries}" else ""}",
+                            style = type.microLabel,
+                            color = colors.inkDim
+                        )
+                    }
+                    Text(
+                        text = row.endpoint,
+                        style = type.bodyCompact,
+                        color = colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!row.note.isNullOrBlank()) {
+                        Text(
+                            text = "${timeFmt.format(Date(row.timestampMs))} // ${row.note}",
+                            style = type.microLabel,
+                            color = colors.err,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
     }
@@ -711,7 +981,7 @@ private fun AboutTabContent() {
                             Text(text = "SHOWDEN", style = type.h1, color = colors.ink)
                             Text(text = "@krishkumarcodes", style = type.bodyCompact, color = colors.accent)
                             Text(
-                                text = "B.Tech CSE | Frontend Dev",
+                                text = "B.Tech CSE | Frontend & Android Dev",
                                 style = type.microLabel,
                                 color = colors.inkDim
                             )

@@ -355,7 +355,9 @@ private fun LibraryListItemRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             TuiPosterImage(
-                url = entry.posterMedium.ifBlank { entry.posterLarge },
+                url = entry.posterSmall.ifBlank { entry.posterMedium.ifBlank { entry.posterLarge } },
+                targetWidthDp = 48,
+                isPinnedOffline = true,
                 title = title,
                 coverColorHex = entry.posterColor,
                 modifier = Modifier.size(width = 48.dp, height = 68.dp)

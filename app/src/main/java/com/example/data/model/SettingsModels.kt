@@ -54,6 +54,18 @@ enum class LibraryStatus(val label: String, val shortLabel: String) {
     PLAN_TO_WATCH("PLAN TO WATCH", "PLAN")
 }
 
+enum class DataSaverMode(val label: String) {
+    AUTO("AUTO"),
+    ON("ON"),
+    OFF("OFF")
+}
+
+enum class HdPostersMode(val label: String) {
+    WIFI_ONLY("WIFI ONLY"),
+    ALWAYS("ALWAYS"),
+    NEVER("NEVER")
+}
+
 data class AppSettings(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val fontOption: AppFontOption = AppFontOption.GEIST_MONO,
@@ -66,5 +78,15 @@ data class AppSettings(
     val grainEnabled: Boolean = true,
     val scanlinesEnabled: Boolean = false,
     val hapticsEnabled: Boolean = true,
-    val defaultViewMode: ViewMode = ViewMode.GRID
-)
+    val defaultViewMode: ViewMode = ViewMode.GRID,
+    val dataSaverMode: DataSaverMode = DataSaverMode.AUTO,
+    val hdPostersMode: HdPostersMode = HdPostersMode.WIFI_ONLY,
+    val imageCacheMb: Int = 120,
+    val tapToLoadImages: Boolean = false
+) {
+    fun resolveDataSaver(network: NetworkStatusState): Boolean = when (dataSaverMode) {
+        DataSaverMode.ON -> true
+        DataSaverMode.OFF -> false
+        DataSaverMode.AUTO -> network.isSystemDataSaver || (!network.isWifi && hdPostersMode == HdPostersMode.WIFI_ONLY && network.isMetered)
+    }
+}

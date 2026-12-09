@@ -41,18 +41,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.data.model.Anime
 import com.example.data.model.AnimeSource
+import com.example.data.model.DetailSection
 import com.example.data.model.LibraryEntry
 import com.example.data.model.LibraryStatus
 import com.example.notifications.ReminderScheduler
@@ -65,9 +68,11 @@ import com.example.ui.components.TuiErrorBanner
 import com.example.ui.components.TuiKVTable
 import com.example.ui.components.TuiPanel
 import com.example.ui.components.TuiPosterImage
+import com.example.ui.components.TuiSafeErrorCard
 import com.example.ui.components.TuiSegBar
 import com.example.ui.components.TuiSkeletonBlock
 import com.example.ui.components.TuiStepper
+import com.example.ui.components.parseHexColorOrNull
 import com.example.ui.components.tuiCornerBrackets
 import com.example.ui.theme.TuiTheme
 import com.example.ui.viewmodel.AppViewModel
@@ -89,6 +94,7 @@ fun DetailScreen(
     val colors = TuiTheme.colors
     val type = TuiTheme.type
     val settings = TuiTheme.settings
+    val dataSaverActive = TuiTheme.isDataSaverActive
     val context = LocalContext.current
 
     LaunchedEffect(source, animeId) {
@@ -101,6 +107,7 @@ fun DetailScreen(
     var synopsisExpanded by remember { mutableStateOf(false) }
     var statusSheetOpen by remember { mutableStateOf(false) }
     var removeConfirmOpen by remember { mutableStateOf(false) }
+    var fullPosterOpen by remember { mutableStateOf(false) }
     var pendingIcsContent by remember { mutableStateOf<String?>(null) }
 
     val icsLauncher = rememberLauncherForActivityResult(
@@ -188,7 +195,7 @@ fun DetailScreen(
         val mainTitle = anime.title.preferred(settings.titleLanguage)
         val altTitle = anime.title.secondary(settings.titleLanguage)
 
-        // 1. HERO + TITLE BLOCK
+        // 1. HERO + TITLE BLOCK (skip banner download in Data Saver, tap poster for full HD viewer)
         item {
             Box(
                 modifier = Modifier
@@ -199,22 +206,45 @@ fun DetailScreen(
             ) {
                 Column {
                     if (!anime.banner.isNullOrBlank()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(110.dp)
-                        ) {
-                            AsyncImage(
-                                model = anime.banner,
-                                contentDescription = "$mainTitle banner",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                        if (!dataSaverActive) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(colors.bg.copy(alpha = 0.42f))
-                            )
+                                    .fillMaxWidth()
+                                    .height(110.dp)
+                            ) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(anime.banner)
+                                        .size(720, 220)
+                                        .allowRgb565(true)
+                                        .crossfade(true)
+                                        .build(),
+                                    contentDescription = "$mainTitle banner",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(colors.bg.copy(alpha = 0.42f))
+                                )
+                            }
+                        } else {
+                            val tintBg = parseHexColorOrNull(anime.poster.color)?.copy(alpha = 0.25f) ?: colors.surface2
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(34.dp)
+                                    .background(tintBg)
+                                    .padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                Text(
+                                    text = "BANNER SKIPPED // DATA SAVER",
+                                    style = type.microLabel,
+                                    color = colors.inkDim
+                                )
+                            }
                         }
                     }
 
@@ -224,15 +254,31 @@ fun DetailScreen(
                             .padding(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        TuiPosterImage(
-                            url = anime.poster.best,
-                            title = mainTitle,
-                            coverColorHex = anime.poster.color,
-                            modifier = Modifier
-                                .width(106.dp)
-                                .aspectRatio(0.71f)
-                                .tuiCornerBrackets(colors.accent, armLength = 6.dp)
-                        )
+                        Box {
+                            TuiPosterImage(
+                                poster = anime.poster,
+                                targetWidthDp = 106,
+                                allowExtraLarge = false,
+                                isPinnedOffline = entry != null,
+                                title = mainTitle,
+                                coverColorHex = anime.poster.color,
+                                modifier = Modifier
+                                    .width(106.dp)
+                                    .aspectRatio(0.71f)
+                                    .tuiCornerBrackets(colors.accent, armLength = 6.dp)
+                                    .clickable { fullPosterOpen = true }
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(4.dp)
+                                    .background(colors.bg.copy(alpha = 0.88f), RoundedCornerShape(1.dp))
+                                    .border(1.dp, colors.line, RoundedCornerShape(1.dp))
+                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                            ) {
+                                Text(text = "HD ⛶", style = type.microLabel, color = colors.ink)
+                            }
+                        }
 
                         Column(
                             modifier = Modifier.weight(1f),
@@ -315,7 +361,7 @@ fun DetailScreen(
             }
         }
 
-        // 3. SCORE PANEL + CROSS-SOURCE SCORES
+        // 3. SCORE PANEL + LAZY CROSS-SOURCE SCORES
         item {
             TuiPanel(title = "SCORE // CROSS-SOURCE INDEX") {
                 Row(
@@ -323,8 +369,9 @@ fun DetailScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    val safeScore = anime.score?.takeIf { !it.isNaN() }
                     Text(
-                        text = anime.score?.let { String.format(Locale.US, "%.1f", it) } ?: "—",
+                        text = safeScore?.let { String.format(Locale.US, "%.1f", it) } ?: "—",
                         style = type.display,
                         color = colors.ink
                     )
@@ -333,7 +380,7 @@ fun DetailScreen(
                         verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         TuiSegBar(
-                            value = (anime.score ?: 0.0).toFloat(),
+                            value = (safeScore ?: 0.0).toFloat(),
                             max = 10f,
                             segments = 10,
                             segmentHeight = 10.dp
@@ -352,10 +399,19 @@ fun DetailScreen(
                 Spacer(Modifier.height(8.dp))
 
                 val cs = state.crossScores
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CrossScoreRow("AL ", cs.anilistScore, cs.loading)
-                    CrossScoreRow("MAL", cs.malScore, cs.loading)
-                    CrossScoreRow("KT ", cs.kitsuScore, cs.loading)
+                if (!cs.requested && !cs.loading) {
+                    TuiBtn(
+                        label = "COMPARE SOURCES (AL / MAL / KT)",
+                        onClick = { detailViewModel.loadCrossSourceScores() },
+                        variant = TuiBtnVariant.OUTLINE,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CrossScoreRow("AL ", cs.anilistScore, cs.loading)
+                        CrossScoreRow("MAL", cs.malScore, cs.loading)
+                        CrossScoreRow("KT ", cs.kitsuScore, cs.loading)
+                    }
                 }
             }
         }
@@ -491,10 +547,20 @@ fun DetailScreen(
             }
         }
 
-        // 9. EPISODES LIST (when source provides it)
-        if (anime.episodeList.isNotEmpty()) {
+        // 9. LAZY EPISODES SECTION (for Jikan & Kitsu)
+        if (anime.source == AnimeSource.JIKAN || anime.source == AnimeSource.KITSU || anime.episodeList.isNotEmpty()) {
             item {
-                TuiPanel(title = "EPISODES (${anime.episodeList.size})", collapsible = true, initiallyExpanded = false) {
+                LazySectionWrapper(
+                    title = "EPISODES (${anime.episodeList.size})",
+                    section = DetailSection.EPISODES,
+                    isLoaded = DetailSection.EPISODES in state.loadedSections,
+                    isLoading = DetailSection.EPISODES in state.loadingSections,
+                    error = state.sectionErrors[DetailSection.EPISODES],
+                    hasData = anime.episodeList.isNotEmpty(),
+                    emptyNote = "NO EPISODE LIST AVAILABLE.",
+                    dataSaverActive = dataSaverActive,
+                    onRequestLoad = { force -> detailViewModel.loadSection(DetailSection.EPISODES, force) }
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         val watchedSet = entry?.watchedEpisodes ?: emptySet()
                         val watchedCount = entry?.episodesWatched ?: 0
@@ -542,51 +608,154 @@ fun DetailScreen(
             }
         }
 
-        // 10. CHARACTERS & VOICE ACTORS
-        if (anime.characters.isNotEmpty()) {
-            item {
-                TuiPanel(title = "CHARACTERS & VOICE ACTORS") {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(anime.characters) { ch ->
-                            Column(
+        // 10. LAZY CHARACTERS & VOICE ACTORS
+        item {
+            LazySectionWrapper(
+                title = "CHARACTERS & VOICE ACTORS",
+                section = DetailSection.CHARACTERS,
+                isLoaded = DetailSection.CHARACTERS in state.loadedSections,
+                isLoading = DetailSection.CHARACTERS in state.loadingSections,
+                error = state.sectionErrors[DetailSection.CHARACTERS],
+                hasData = anime.characters.isNotEmpty(),
+                emptyNote = "NO CHARACTER CREDITS LISTED.",
+                dataSaverActive = dataSaverActive,
+                onRequestLoad = { force -> detailViewModel.loadSection(DetailSection.CHARACTERS, force) }
+            ) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(anime.characters) { ch ->
+                        Column(
+                            modifier = Modifier
+                                .width(116.dp)
+                                .background(colors.bg, RoundedCornerShape(2.dp))
+                                .border(1.dp, colors.line, RoundedCornerShape(2.dp))
+                                .padding(8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context)
+                                    .data(ch.imageUrl)
+                                    .size(112, 112)
+                                    .allowRgb565(true)
+                                    .build(),
+                                contentDescription = ch.name,
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .width(116.dp)
-                                    .background(colors.bg, RoundedCornerShape(2.dp))
-                                    .border(1.dp, colors.line, RoundedCornerShape(2.dp))
-                                    .padding(8.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                AsyncImage(
-                                    model = ch.imageUrl,
-                                    contentDescription = ch.name,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(56.dp)
-                                        .clip(CircleShape)
-                                        .border(1.5.dp, colors.ink, CircleShape)
-                                )
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .border(1.5.dp, colors.ink, CircleShape)
+                            )
+                            Text(
+                                text = ch.name,
+                                style = type.bodyCompact,
+                                color = colors.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = ch.role,
+                                style = type.microLabel,
+                                color = colors.accent,
+                                maxLines = 1
+                            )
+                            if (!ch.voiceActorName.isNullOrBlank()) {
                                 Text(
-                                    text = ch.name,
-                                    style = type.bodyCompact,
-                                    color = colors.ink,
+                                    text = "CV: ${ch.voiceActorName}",
+                                    style = type.microLabel,
+                                    color = colors.inkDim,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = ch.role,
-                                    style = type.microLabel,
-                                    color = colors.accent,
-                                    maxLines = 1
-                                )
-                                if (!ch.voiceActorName.isNullOrBlank()) {
-                                    Text(
-                                        text = "CV: ${ch.voiceActorName}",
-                                        style = type.microLabel,
-                                        color = colors.inkDim,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 11. LAZY RELATIONS & RECOMMENDATIONS
+        if (anime.source != AnimeSource.KITSU || anime.relations.isNotEmpty() || anime.recommendations.isNotEmpty()) {
+            item {
+                LazySectionWrapper(
+                    title = "RELATIONS & RECOMMENDATIONS",
+                    section = DetailSection.RELATIONS_RECS,
+                    isLoaded = DetailSection.RELATIONS_RECS in state.loadedSections,
+                    isLoading = DetailSection.RELATIONS_RECS in state.loadingSections,
+                    error = state.sectionErrors[DetailSection.RELATIONS_RECS],
+                    hasData = anime.relations.isNotEmpty() || anime.recommendations.isNotEmpty(),
+                    emptyNote = "NO RELATED TITLES LISTED.",
+                    dataSaverActive = dataSaverActive,
+                    onRequestLoad = { force -> detailViewModel.loadSection(DetailSection.RELATIONS_RECS, force) }
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (anime.relations.isNotEmpty()) {
+                            Text(text = "RELATIONS", style = type.microLabel, color = colors.inkDim)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(anime.relations) { rel ->
+                                    Column(
+                                        modifier = Modifier
+                                            .width(124.dp)
+                                            .background(colors.bg, RoundedCornerShape(2.dp))
+                                            .border(1.dp, colors.line, RoundedCornerShape(2.dp))
+                                            .clickable { appViewModel.navigateToDetail(rel.source, rel.id) }
+                                            .padding(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = rel.relationType,
+                                            style = type.microLabel,
+                                            color = colors.accent,
+                                            maxLines = 1
+                                        )
+                                        TuiPosterImage(
+                                            url = rel.coverUrl,
+                                            targetWidthDp = 124,
+                                            title = rel.title,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .aspectRatio(0.75f)
+                                        )
+                                        Text(
+                                            text = rel.title,
+                                            style = type.bodyCompact,
+                                            color = colors.ink,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (anime.recommendations.isNotEmpty()) {
+                            Text(text = "RECOMMENDATIONS", style = type.microLabel, color = colors.inkDim)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(anime.recommendations) { rec ->
+                                    Column(
+                                        modifier = Modifier
+                                            .width(124.dp)
+                                            .background(colors.bg, RoundedCornerShape(2.dp))
+                                            .border(1.dp, colors.line, RoundedCornerShape(2.dp))
+                                            .clickable { appViewModel.navigateToDetail(rec.source, rec.id) }
+                                            .padding(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        TuiPosterImage(
+                                            url = rec.coverUrl,
+                                            targetWidthDp = 124,
+                                            title = rec.title,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .aspectRatio(0.75f)
+                                        )
+                                        Text(
+                                            text = rec.title,
+                                            style = type.bodyCompact,
+                                            color = colors.ink,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -595,100 +764,38 @@ fun DetailScreen(
             }
         }
 
-        // 11. RELATIONS
-        if (anime.relations.isNotEmpty()) {
+        // 12. PICTURES GALLERY (Jikan, skipped unless loaded on tap in Data Saver)
+        if (anime.source == AnimeSource.JIKAN || anime.pictures.isNotEmpty()) {
             item {
-                TuiPanel(title = "RELATIONS") {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(anime.relations) { rel ->
-                            Column(
-                                modifier = Modifier
-                                    .width(124.dp)
-                                    .background(colors.bg, RoundedCornerShape(2.dp))
-                                    .border(1.dp, colors.line, RoundedCornerShape(2.dp))
-                                    .clickable { appViewModel.navigateToDetail(rel.source, rel.id) }
-                                    .padding(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = rel.relationType,
-                                    style = type.microLabel,
-                                    color = colors.accent,
-                                    maxLines = 1
-                                )
-                                TuiPosterImage(
-                                    url = rel.coverUrl,
-                                    title = rel.title,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .aspectRatio(0.75f)
-                                )
-                                Text(
-                                    text = rel.title,
-                                    style = type.bodyCompact,
-                                    color = colors.ink,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                LazySectionWrapper(
+                    title = "PICTURES GALLERY",
+                    section = DetailSection.PICTURES,
+                    isLoaded = DetailSection.PICTURES in state.loadedSections,
+                    isLoading = DetailSection.PICTURES in state.loadingSections,
+                    error = state.sectionErrors[DetailSection.PICTURES],
+                    hasData = anime.pictures.isNotEmpty(),
+                    emptyNote = "NO EXTRA PICTURES AVAILABLE.",
+                    dataSaverActive = dataSaverActive,
+                    onRequestLoad = { force -> detailViewModel.loadSection(DetailSection.PICTURES, force) }
+                ) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(anime.pictures) { picUrl ->
+                            TuiPosterImage(
+                                url = picUrl,
+                                targetWidthDp = 96,
+                                title = mainTitle,
+                                modifier = Modifier.size(width = 96.dp, height = 132.dp)
+                            )
                         }
                     }
                 }
             }
         }
 
-        // 12. RECOMMENDATIONS
-        if (anime.recommendations.isNotEmpty()) {
+        // 13. EXTERNAL LINKS
+        if (anime.externalLinks.isNotEmpty()) {
             item {
-                TuiPanel(title = "RECOMMENDATIONS") {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(anime.recommendations) { rec ->
-                            Column(
-                                modifier = Modifier
-                                    .width(124.dp)
-                                    .background(colors.bg, RoundedCornerShape(2.dp))
-                                    .border(1.dp, colors.line, RoundedCornerShape(2.dp))
-                                    .clickable { appViewModel.navigateToDetail(rec.source, rec.id) }
-                                    .padding(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                TuiPosterImage(
-                                    url = rec.coverUrl,
-                                    title = rec.title,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .aspectRatio(0.75f)
-                                )
-                                Text(
-                                    text = rec.title,
-                                    style = type.bodyCompact,
-                                    color = colors.ink,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 13. PICTURES & EXTERNAL LINKS
-        if (anime.pictures.isNotEmpty() || anime.externalLinks.isNotEmpty()) {
-            item {
-                TuiPanel(title = "MEDIA & EXTERNAL LINKS") {
-                    if (anime.pictures.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(anime.pictures) { picUrl ->
-                                TuiPosterImage(
-                                    url = picUrl,
-                                    title = mainTitle,
-                                    modifier = Modifier.size(width = 96.dp, height = 132.dp)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                    }
+                TuiPanel(title = "EXTERNAL LINKS") {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -705,6 +812,55 @@ fun DetailScreen(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+
+    // FULL-SCREEN HD POSTER VIEWER (only loads extraLarge/original on explicit tap)
+    if (fullPosterOpen && state.anime != null) {
+        val a = state.anime!!
+        Dialog(
+            onDismissRequest = { fullPosterOpen = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.bg.copy(alpha = 0.96f))
+                    .clickable { fullPosterOpen = false }
+                    .padding(18.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "POSTER // FULL VIEW",
+                            style = type.h2,
+                            color = colors.ink
+                        )
+                        TuiBtn(label = "CLOSE", onClick = { fullPosterOpen = false })
+                    }
+                    TuiPosterImage(
+                        poster = a.poster,
+                        targetWidthDp = 380,
+                        allowExtraLarge = true,
+                        isPinnedOffline = true,
+                        title = a.title.preferred(settings.titleLanguage),
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(0.71f)
+                            .tuiCornerBrackets(colors.accent)
+                    )
                 }
             }
         }
@@ -753,9 +909,53 @@ fun DetailScreen(
 }
 
 @Composable
+private fun LazySectionWrapper(
+    title: String,
+    section: DetailSection,
+    isLoaded: Boolean,
+    isLoading: Boolean,
+    error: String?,
+    hasData: Boolean,
+    emptyNote: String,
+    dataSaverActive: Boolean,
+    onRequestLoad: (Boolean) -> Unit,
+    content: @Composable () -> Unit
+) {
+    val type = TuiTheme.type
+    val colors = TuiTheme.colors
+
+    if (!isLoaded && !isLoading && error == null && !hasData && !dataSaverActive) {
+        // Trigger lazy load when this LazyColumn item composes near the viewport
+        LaunchedEffect(section) {
+            onRequestLoad(false)
+        }
+    }
+
+    TuiPanel(title = title) {
+        when {
+            error != null -> TuiSafeErrorCard(
+                panelTitle = title,
+                message = error,
+                onRetry = { onRequestLoad(true) }
+            )
+            isLoading -> TuiSkeletonBlock(height = 92.dp)
+            !isLoaded && !hasData -> TuiBtn(
+                label = if (dataSaverActive) "LOAD $title (DATA SAVER)" else "LOAD $title",
+                onClick = { onRequestLoad(false) },
+                variant = TuiBtnVariant.OUTLINE,
+                modifier = Modifier.fillMaxWidth()
+            )
+            !hasData -> Text(text = emptyNote, style = type.microLabel, color = colors.inkDim)
+            else -> content()
+        }
+    }
+}
+
+@Composable
 private fun CrossScoreRow(label: String, score: Double?, loading: Boolean) {
     val colors = TuiTheme.colors
     val type = TuiTheme.type
+    val safeScore = score?.takeIf { !it.isNaN() }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -769,7 +969,7 @@ private fun CrossScoreRow(label: String, score: Double?, loading: Boolean) {
         )
         Text(
             text = when {
-                score != null -> String.format(Locale.US, "%.1f", score)
+                safeScore != null -> String.format(Locale.US, "%.1f", safeScore)
                 loading -> "…"
                 else -> "—"
             },
@@ -778,11 +978,11 @@ private fun CrossScoreRow(label: String, score: Double?, loading: Boolean) {
             modifier = Modifier.width(34.dp)
         )
         TuiSegBar(
-            value = (score ?: 0.0).toFloat(),
+            value = (safeScore ?: 0.0).toFloat(),
             max = 10f,
             segments = 10,
             segmentHeight = 8.dp,
-            highlightCurrent = score != null,
+            highlightCurrent = safeScore != null,
             modifier = Modifier.weight(1f)
         )
     }

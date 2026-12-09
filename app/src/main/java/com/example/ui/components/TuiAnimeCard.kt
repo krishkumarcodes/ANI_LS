@@ -8,10 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -62,7 +60,9 @@ fun TuiAnimeGridCard(
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             TuiPosterImage(
-                url = anime.poster.best,
+                poster = anime.poster,
+                targetWidthDp = 160,
+                isPinnedOffline = libraryEntry != null,
                 title = title,
                 coverColorHex = anime.poster.color,
                 showBorder = false,
@@ -71,7 +71,7 @@ fun TuiAnimeGridCard(
                     .aspectRatio(0.71f)
             )
             // Top-left score pill
-            if (anime.score != null) {
+            if (anime.score != null && !anime.score.isNaN()) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -190,7 +190,9 @@ fun TuiAnimeListRow(
             )
         }
         TuiPosterImage(
-            url = anime.poster.thumb,
+            poster = anime.poster,
+            targetWidthDp = 48,
+            isPinnedOffline = libraryEntry != null,
             title = title,
             coverColorHex = anime.poster.color,
             modifier = Modifier.size(width = 48.dp, height = 68.dp)
@@ -217,7 +219,7 @@ fun TuiAnimeListRow(
                 color = colors.inkDim,
                 maxLines = 1
             )
-            if (anime.score != null) {
+            if (anime.score != null && !anime.score.isNaN()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -306,7 +308,7 @@ fun TuiAnimeTableRow(
             modifier = Modifier.width(28.dp)
         )
         Text(
-            text = anime.score?.let { String.format(Locale.US, "%.1f", it) } ?: "—",
+            text = anime.score?.takeIf { !it.isNaN() }?.let { String.format(Locale.US, "%.1f", it) } ?: "—",
             style = type.microLabel,
             color = if (libraryEntry != null) colors.accent else colors.ink,
             modifier = Modifier.width(32.dp)

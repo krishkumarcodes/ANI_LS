@@ -27,11 +27,21 @@ abstract class AniLsDatabase : RoomDatabase() {
 
         fun getInstance(context: Context): AniLsDatabase {
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    AniLsDatabase::class.java,
-                    "anils_db"
-                ).build().also { INSTANCE = it }
+                INSTANCE ?: runCatching {
+                    Room.databaseBuilder(
+                        context.applicationContext,
+                        AniLsDatabase::class.java,
+                        "anils_db"
+                    )
+                        .fallbackToDestructiveMigrationOnDowngrade(false)
+                        .build()
+                }.getOrElse {
+                    // Fallback to in-memory DB if disk DB cannot open
+                    Room.inMemoryDatabaseBuilder(
+                        context.applicationContext,
+                        AniLsDatabase::class.java
+                    ).build()
+                }.also { INSTANCE = it }
             }
         }
     }

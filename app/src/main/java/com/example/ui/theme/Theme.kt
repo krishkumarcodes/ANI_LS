@@ -16,12 +16,14 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.example.data.model.AppSettings
 import com.example.data.model.AppThemeMode
+import com.example.data.model.NetworkStatusState
 
 val LocalTuiColors = staticCompositionLocalOf { PaperTuiColors }
 val LocalTuiTypography = staticCompositionLocalOf {
     createTuiTypography(com.example.data.model.AppFontOption.GEIST_MONO, 1.0f)
 }
 val LocalAppSettings = staticCompositionLocalOf { AppSettings() }
+val LocalNetworkStatus = staticCompositionLocalOf { NetworkStatusState() }
 
 private val TuiShapes = Shapes(
     extraSmall = RoundedCornerShape(2.dp),
@@ -34,6 +36,7 @@ private val TuiShapes = Shapes(
 @Composable
 fun AniLsTheme(
     settings: AppSettings = AppSettings(),
+    networkStatus: NetworkStatusState = NetworkStatusState(),
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -93,7 +96,8 @@ fun AniLsTheme(
     CompositionLocalProvider(
         LocalTuiColors provides tuiColors,
         LocalTuiTypography provides tuiType,
-        LocalAppSettings provides settings
+        LocalAppSettings provides settings,
+        LocalNetworkStatus provides networkStatus
     ) {
         MaterialTheme(
             colorScheme = m3Scheme,
@@ -111,4 +115,8 @@ object TuiTheme {
         @Composable get() = LocalTuiTypography.current
     val settings: AppSettings
         @Composable get() = LocalAppSettings.current
+    val network: NetworkStatusState
+        @Composable get() = LocalNetworkStatus.current
+    val isDataSaverActive: Boolean
+        @Composable get() = LocalAppSettings.current.resolveDataSaver(LocalNetworkStatus.current)
 }

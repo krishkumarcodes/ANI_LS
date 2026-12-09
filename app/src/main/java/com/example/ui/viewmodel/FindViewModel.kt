@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AniLsApplication
+import com.example.data.api.RequestPriority
 import com.example.data.api.TerminalApiException
 import com.example.data.model.Anime
 import com.example.data.model.AnimeFilter
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
 
 data class FindUiState(
     val source: AnimeSource = AnimeSource.ANILIST,
@@ -36,6 +38,7 @@ data class FindUiState(
     val hasNextPage: Boolean = false,
     val loading: Boolean = false,
     val loadingMore: Boolean = false,
+    val minCharHint: Boolean = false,
     val error: String? = null,
     val browseTrending: List<Anime> = emptyList(),
     val browseSeasonal: List<Anime> = emptyList(),
@@ -58,6 +61,7 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
     private var debounceJob: Job? = null
     private var searchExecutionJob: Job? = null
     private var browseJob: Job? = null
+    private val searchSeq = AtomicLong(0L)
 
     private data class FindPrefsKey(
         val source: AnimeSource,
@@ -109,15 +113,23 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onQueryChange(newQuery: String) {
         val nextFilter = _uiState.value.filter.copy(query = newQuery)
-        _uiState.value = _uiState.value.copy(filter = nextFilter, error = null)
+        val trimmed = newQuery.trim()
+        val tooShort = trimmed.length == 1 && nextFilter.activeCount == 0
+        _uiState.value = _uiState.value.copy(
+            filter = nextFilter,
+            minCharHint = tooShort,
+            error = null
+        )
         debounceJob?.cancel()
         if (nextFilter.isEmpty) {
             searchExecutionJob?.cancel()
+            searchSeq.incrementAndGet()
             _uiState.value = _uiState.value.copy(
                 results = emptyList(),
                 hasNextPage = false,
                 loading = false,
                 loadingMore = false,
+                minCharHint = false,
                 error = null
             )
             if (_uiState.value.browseTrending.isEmpty()) {
@@ -125,9 +137,15 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
+        if (tooShort) {
+            // Minimum 2 characters required for live query dispatch
+            searchExecutionJob?.cancel()
+            searchSeq.incrementAndGet()
+            _uiState.value = _uiState.value.copy(loading = false, loadingMore = false)
+            return
+        }
         debounceJob = viewModelScope.launch {
-            delay(320)
-            val trimmed = newQuery.trim()
+            delay(400L)
             if (trimmed.length >= 2) {
                 libraryRepo.saveRecentSearch(trimmed)
             }
@@ -142,9 +160,10 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             _uiState.value.filter
         }
-        _uiState.value = _uiState.value.copy(filter = targetFilter, error = null)
+        _uiState.value = _uiState.value.copy(filter = targetFilter, minCharHint = false, error = null)
         if (targetFilter.isEmpty) {
             searchExecutionJob?.cancel()
+            searchSeq.incrementAndGet()
             _uiState.value = _uiState.value.copy(
                 results = emptyList(),
                 hasNextPage = false,
@@ -164,9 +183,10 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
 
     fun applyFilter(filter: AnimeFilter) {
         debounceJob?.cancel()
-        _uiState.value = _uiState.value.copy(filter = filter, error = null)
+        _uiState.value = _uiState.value.copy(filter = filter, minCharHint = false, error = null)
         if (filter.isEmpty) {
             searchExecutionJob?.cancel()
+            searchSeq.incrementAndGet()
             _uiState.value = _uiState.value.copy(
                 results = emptyList(),
                 hasNextPage = false,
@@ -218,15 +238,40 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
             val (season, year) = HomeViewModel.currentSeasonAndYear()
             _uiState.value = _uiState.value.copy(loading = true, error = null)
             try {
+                // Reuses Home's shared cache key for trending + seasonal
                 val genresDef = async { animeRepo.getGenres(source) }
                 val trendDef = async {
-                    animeRepo.browse(source, AnimeFilter(sort = SortOption.TRENDING), 1, s.showAdult, s.fallbackChain, forceRefresh)
+                    animeRepo.browse(
+                        source,
+                        AnimeFilter(sort = SortOption.TRENDING),
+                        page = 1,
+                        showAdult = s.showAdult,
+                        allowFallback = s.fallbackChain,
+                        forceRefresh = forceRefresh,
+                        priority = RequestPriority.USER
+                    )
                 }
                 val seaDef = async {
-                    animeRepo.getSeasonal(source, season, year, s.showAdult, s.fallbackChain, forceRefresh)
+                    animeRepo.getSeasonal(
+                        source,
+                        season,
+                        year,
+                        showAdult = s.showAdult,
+                        allowFallback = s.fallbackChain,
+                        forceRefresh = forceRefresh,
+                        priority = RequestPriority.BACKGROUND
+                    )
                 }
                 val topDef = async {
-                    animeRepo.browse(source, AnimeFilter(sort = SortOption.SCORE), 1, s.showAdult, s.fallbackChain, forceRefresh)
+                    animeRepo.browse(
+                        source,
+                        AnimeFilter(sort = SortOption.SCORE),
+                        page = 1,
+                        showAdult = s.showAdult,
+                        allowFallback = s.fallbackChain,
+                        forceRefresh = forceRefresh,
+                        priority = RequestPriority.BACKGROUND
+                    )
                 }
                 val tr = trendDef.await()
                 val sea = seaDef.await()
@@ -256,6 +301,7 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun executeSearch(page: Int, append: Boolean, forceRefresh: Boolean) {
         searchExecutionJob?.cancel()
+        val mySeq = searchSeq.incrementAndGet()
         searchExecutionJob = viewModelScope.launch {
             val s = settingsRepo.settingsFlow.first()
             val cur = _uiState.value
@@ -273,8 +319,11 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
                     page = page,
                     showAdult = s.showAdult,
                     allowFallback = s.fallbackChain,
-                    forceRefresh = forceRefresh
+                    forceRefresh = forceRefresh,
+                    priority = RequestPriority.USER
                 )
+                // Ignore stale out-of-order response
+                if (mySeq != searchSeq.get()) return@launch
                 val latest = _uiState.value
                 val merged = if (append) (latest.results + res.items).distinctBy { it.uid } else res.items
                 _uiState.value = latest.copy(
@@ -291,12 +340,14 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: TerminalApiException) {
+                if (mySeq != searchSeq.get()) return@launch
                 _uiState.value = _uiState.value.copy(
                     loading = false,
                     loadingMore = false,
                     error = e.terminalMessage
                 )
             } catch (e: Exception) {
+                if (mySeq != searchSeq.get()) return@launch
                 _uiState.value = _uiState.value.copy(
                     loading = false,
                     loadingMore = false,

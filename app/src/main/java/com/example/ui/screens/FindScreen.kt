@@ -102,7 +102,7 @@ fun FindScreen(
         derivedStateOf {
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
             val total = listState.layoutInfo.totalItemsCount
-            total > 0 && lastVisible >= total - 3
+            total > 0 && lastVisible >= total - 4
         }
     }
     LaunchedEffect(shouldLoadMore, state.page, state.hasNextPage, state.loading, state.loadingMore) {
@@ -252,6 +252,16 @@ fun FindScreen(
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (state.minCharHint) {
+                item {
+                    Text(
+                        text = "> TYPE AT LEAST 2 CHARACTERS OR TAP [GO] TO SEARCH",
+                        style = type.microLabel,
+                        color = colors.accent
+                    )
+                }
+            }
+
             if (state.isFallback) {
                 item {
                     Text(

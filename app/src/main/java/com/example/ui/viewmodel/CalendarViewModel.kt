@@ -4,11 +4,13 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AniLsApplication
+import com.example.data.api.NetworkMonitor
 import com.example.data.api.TerminalApiException
 import com.example.data.model.AiringScheduleItem
 import com.example.data.model.AnimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -128,7 +130,8 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
             )
 
             try {
-                val selectedFullDay = dayFull[_uiState.value.selectedDayIndex]
+                val dayIdx = _uiState.value.selectedDayIndex
+                val selectedFullDay = dayFull[dayIdx]
                 val (items, isCached) = animeRepo.getWeeklySchedule(
                     source = src,
                     startEpochSec = startSec,
@@ -144,6 +147,23 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
                     isOfflineCached = isCached,
                     error = if (isCached) "ERR NET // OFFLINE // SHOWING CACHED SCHEDULE" else null
                 )
+
+                // Prefetch adjacent day on Jikan only when idle + Wi-Fi + not Data Saver
+                val net = NetworkMonitor.status.value
+                if (src == AnimeSource.JIKAN && net.isOnline && net.isWifi && !settings.resolveDataSaver(net)) {
+                    delay(600L)
+                    val nextDay = dayFull[(dayIdx + 1) % 7]
+                    runCatching {
+                        animeRepo.getWeeklySchedule(
+                            source = AnimeSource.JIKAN,
+                            startEpochSec = startSec,
+                            endEpochSec = endSec,
+                            weekdayName = nextDay,
+                            allowFallback = false,
+                            forceRefresh = false
+                        )
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: TerminalApiException) {

@@ -4,17 +4,26 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AniLsApplication
+import com.example.data.api.HttpDebugLog
+import com.example.data.api.HttpLogEntry
+import com.example.data.api.MockFailMode
+import com.example.data.api.NetworkMonitor
+import com.example.data.api.ProviderFailureStats
 import com.example.data.model.Anime
 import com.example.data.model.AnimeSource
 import com.example.data.model.AppFontOption
 import com.example.data.model.AppSettings
 import com.example.data.model.AppThemeMode
+import com.example.data.model.DataSaverMode
 import com.example.data.model.FontSizeScale
+import com.example.data.model.HdPostersMode
 import com.example.data.model.LibraryEntry
 import com.example.data.model.LibraryStatus
+import com.example.data.model.NetworkStatusState
 import com.example.data.model.PosterFxMode
 import com.example.data.model.TitleLanguage
 import com.example.data.model.ViewMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,9 +31,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class BootState(
     val visible: Boolean = true,
@@ -59,6 +71,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val settings: StateFlow<AppSettings> = settingsRepo.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
 
+    val networkStatus: StateFlow<NetworkStatusState> = NetworkMonitor.status
+
+    val isDataSaverActive: StateFlow<Boolean> = combine(settings, networkStatus) { s, net ->
+        s.resolveDataSaver(net)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     val libraryEntries: StateFlow<List<LibraryEntry>> = libraryRepo.entriesFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -70,6 +88,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     val serverHealth: StateFlow<Map<AnimeSource, Boolean?>> = animeRepo.serverHealth
+
+    val debugLogs: StateFlow<List<HttpLogEntry>> = HttpDebugLog.entries
+    val sessionBytesUsed: StateFlow<Long> = HttpDebugLog.sessionBytesUsed
+    val providerStats: StateFlow<Map<String, ProviderFailureStats>> = HttpDebugLog.statsByProvider
+    val appErrors: StateFlow<List<String>> = HttpDebugLog.errors
+    val mockFailMode: StateFlow<MockFailMode> = HttpDebugLog.mockFailMode
+
+    private val _imageCacheBytes = MutableStateFlow(0L)
+    val imageCacheBytes: StateFlow<Long> = _imageCacheBytes.asStateFlow()
 
     private val _bootState = MutableStateFlow(BootState())
     val bootState: StateFlow<BootState> = _bootState.asStateFlow()
@@ -94,32 +121,75 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         runBootSequence()
+        refreshImageCacheStats()
     }
 
     private fun runBootSequence() {
+        // Non-blocking boot splash: probes run concurrently and Home never waits past ~1.1s
         viewModelScope.launch {
-            _bootState.value = BootState(visible = true, progressSegments = 4)
-            val statusMap = animeRepo.pingAllSources()
-            _bootState.value = BootState(
-                visible = true,
-                progressSegments = 16,
-                sourceStatus = statusMap,
+            _bootState.value = BootState(visible = true, progressSegments = 5)
+            val pingJob = launch {
+                if (NetworkMonitor.status.value.isOnline) {
+                    animeRepo.pingAllSources { partial ->
+                        val answered = partial.values.count { it != null }
+                        _bootState.value = _bootState.value.copy(
+                            progressSegments = (6 + answered * 4).coerceAtMost(18),
+                            sourceStatus = partial
+                        )
+                    }
+                }
+            }
+            withTimeoutOrNull(900L) { pingJob.join() }
+            _bootState.value = _bootState.value.copy(
+                progressSegments = 20,
                 ready = true
             )
-            delay(420)
-            _bootState.value = _bootState.value.copy(progressSegments = 20)
-            delay(260)
+            delay(180L)
             _bootState.value = _bootState.value.copy(visible = false)
+
+            val prevCrash = HttpDebugLog.errors.value.firstOrNull { it.startsWith("PREV CRASH:") }
+            if (prevCrash != null) {
+                showToast("RECOVERED FROM PREVIOUS ERROR // SEE SYS > DEBUG")
+            }
         }
     }
 
     fun repingSources() {
         viewModelScope.launch {
+            if (!NetworkMonitor.status.value.isOnline) {
+                showToast("ERR NET // OFFLINE")
+                return@launch
+            }
             showToast("PINGING AL / MAL / KT…")
             val statusMap = animeRepo.pingAllSources()
             val upList = statusMap.entries.filter { it.value }.joinToString(",") { it.key.shortCode }
             showToast(if (upList.isNotBlank()) "ONLINE: $upList" else "ERR // ALL SERVERS UNREACHABLE")
         }
+    }
+
+    fun refreshImageCacheStats() {
+        viewModelScope.launch {
+            val bytes = withContext(Dispatchers.IO) { app.getImageCacheBytes() }
+            _imageCacheBytes.value = bytes
+        }
+    }
+
+    fun clearImageCache() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { app.clearImageCache() }
+            _imageCacheBytes.value = 0L
+            showToast("IMAGE CACHE CLEARED")
+        }
+    }
+
+    fun setMockFailMode(mode: MockFailMode) {
+        HttpDebugLog.setMockFailMode(mode)
+        showToast("MOCK_FAIL → ${mode.label}")
+    }
+
+    fun clearDebugLog() {
+        HttpDebugLog.clear()
+        showToast("DEBUG LOG CLEARED")
     }
 
     fun skipBoot() {
@@ -251,6 +321,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setScanlines(enabled: Boolean) = viewModelScope.launch { settingsRepo.updateScanlines(enabled) }
     fun setHaptics(enabled: Boolean) = viewModelScope.launch { settingsRepo.updateHaptics(enabled) }
     fun setDefaultViewMode(mode: ViewMode) = viewModelScope.launch { settingsRepo.updateDefaultViewMode(mode) }
+    fun setDataSaverMode(mode: DataSaverMode) = viewModelScope.launch {
+        settingsRepo.updateDataSaverMode(mode)
+        showToast("DATA SAVER → ${mode.label}")
+    }
+    fun setHdPostersMode(mode: HdPostersMode) = viewModelScope.launch {
+        settingsRepo.updateHdPostersMode(mode)
+        showToast("HD POSTERS → ${mode.label}")
+    }
+    fun setImageCacheMb(mb: Int) = viewModelScope.launch {
+        settingsRepo.updateImageCacheMb(mb)
+        showToast("IMAGE CACHE LIMIT → $mb MB")
+    }
+    fun setTapToLoadImages(enabled: Boolean) = viewModelScope.launch {
+        settingsRepo.updateTapToLoadImages(enabled)
+    }
 
     fun clearCache() = viewModelScope.launch {
         animeRepo.clearCache()
@@ -260,6 +345,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun resetApp() = viewModelScope.launch {
         libraryRepo.resetAllData()
         animeRepo.clearCache()
+        withContext(Dispatchers.IO) { app.clearImageCache() }
+        _imageCacheBytes.value = 0L
         settingsRepo.resetAll()
         showToast("ALL LOCAL DATA RESET")
     }
@@ -374,7 +461,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             else -> {
-                // Treat unrecognized input as quick search
                 _navEvents.tryEmit(AppNavigationEvent.OpenTab("find", searchQuery = cmd))
                 _cmdBarOpen.value = false
             }

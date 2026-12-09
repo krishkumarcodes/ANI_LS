@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.model.Anime
 import com.example.data.model.AnimeSource
@@ -71,11 +72,15 @@ fun HomeScreen(
     val libraryEntries by appViewModel.libraryEntries.collectAsStateWithLifecycle()
     val libraryMap by appViewModel.libraryMap.collectAsStateWithLifecycle()
 
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(30_000L)
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             nowMs = System.currentTimeMillis()
+            while (true) {
+                delay(30_000L)
+                nowMs = System.currentTimeMillis()
+            }
         }
     }
 
@@ -432,7 +437,9 @@ private fun ContinueWatchingCard(
         verticalAlignment = Alignment.CenterVertically
     ) {
         TuiPosterImage(
-            url = entry.posterMedium.ifBlank { entry.posterLarge },
+            url = entry.posterSmall.ifBlank { entry.posterMedium.ifBlank { entry.posterLarge } },
+            targetWidthDp = 52,
+            isPinnedOffline = true,
             title = title,
             coverColorHex = entry.posterColor,
             modifier = Modifier.size(width = 52.dp, height = 74.dp)

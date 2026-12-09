@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AniLsApplication
+import com.example.data.api.NetworkMonitor
+import com.example.data.api.RequestPriority
 import com.example.data.api.TerminalApiException
 import com.example.data.model.AiringScheduleItem
 import com.example.data.model.Anime
@@ -13,6 +15,7 @@ import com.example.data.model.SortOption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -113,6 +116,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     else -> "sunday"
                 }
 
+                // Wave 1 (Above-the-fold priority): Airing Today + Trending
                 val trendingDef = async {
                     animeRepo.browse(
                         src,
@@ -120,37 +124,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                         page = 1,
                         showAdult = settings.showAdult,
                         allowFallback = settings.fallbackChain,
-                        forceRefresh = forceRefresh
-                    )
-                }
-                val seasonalDef = async {
-                    animeRepo.getSeasonal(
-                        src,
-                        season,
-                        year,
-                        showAdult = settings.showAdult,
-                        allowFallback = settings.fallbackChain,
-                        forceRefresh = forceRefresh
-                    )
-                }
-                val topDef = async {
-                    animeRepo.browse(
-                        src,
-                        AnimeFilter(sort = SortOption.SCORE),
-                        page = 1,
-                        showAdult = settings.showAdult,
-                        allowFallback = settings.fallbackChain,
-                        forceRefresh = forceRefresh
-                    )
-                }
-                val popDef = async {
-                    animeRepo.browse(
-                        src,
-                        AnimeFilter(sort = SortOption.POPULARITY),
-                        page = 1,
-                        showAdult = settings.showAdult,
-                        allowFallback = settings.fallbackChain,
-                        forceRefresh = forceRefresh
+                        forceRefresh = forceRefresh,
+                        priority = RequestPriority.USER
                     )
                 }
                 val schedDef = async {
@@ -171,24 +146,86 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 val tr = trendingDef.await()
-                val sea = seasonalDef.await()
-                val top = topDef.await()
-                val pop = popDef.await()
                 val sched = schedDef.await()
 
+                // Emit immediate above-the-fold UI state before secondary sections load
                 _uiState.value = _uiState.value.copy(
                     loading = false,
                     refreshing = false,
                     actualSource = tr.actualSource,
                     isFallback = tr.isFallback,
-                    isOfflineCached = tr.isCachedOffline || sea.isCachedOffline,
+                    isOfflineCached = tr.isCachedOffline,
                     error = if (tr.isCachedOffline) "ERR NET // OFFLINE // SHOWING CACHED DATA" else null,
                     trending = tr.items.take(12),
-                    seasonal = sea.items.take(6),
-                    topRated = top.items.take(5),
-                    mostPopular = pop.items.take(5),
                     airingToday = sched?.first?.take(8).orEmpty()
                 )
+
+                // Wave 2 (Secondary sections staged with BACKGROUND priority to avoid 5-way burst)
+                val seaDef = async {
+                    runCatching {
+                        animeRepo.getSeasonal(
+                            src,
+                            season,
+                            year,
+                            showAdult = settings.showAdult,
+                            allowFallback = settings.fallbackChain,
+                            forceRefresh = forceRefresh,
+                            priority = RequestPriority.BACKGROUND
+                        )
+                    }.getOrNull()
+                }
+                val topDef = async {
+                    runCatching {
+                        animeRepo.browse(
+                            src,
+                            AnimeFilter(sort = SortOption.SCORE),
+                            page = 1,
+                            showAdult = settings.showAdult,
+                            allowFallback = settings.fallbackChain,
+                            forceRefresh = forceRefresh,
+                            priority = RequestPriority.BACKGROUND
+                        )
+                    }.getOrNull()
+                }
+                val popDef = async {
+                    runCatching {
+                        animeRepo.browse(
+                            src,
+                            AnimeFilter(sort = SortOption.POPULARITY),
+                            page = 1,
+                            showAdult = settings.showAdult,
+                            allowFallback = settings.fallbackChain,
+                            forceRefresh = forceRefresh,
+                            priority = RequestPriority.BACKGROUND
+                        )
+                    }.getOrNull()
+                }
+
+                val sea = seaDef.await()
+                val top = topDef.await()
+                val pop = popDef.await()
+
+                _uiState.value = _uiState.value.copy(
+                    seasonal = sea?.items?.take(6) ?: _uiState.value.seasonal,
+                    topRated = top?.items?.take(5) ?: _uiState.value.topRated,
+                    mostPopular = pop?.items?.take(5) ?: _uiState.value.mostPopular
+                )
+
+                // Prefetch Detail core of #1 visible trending anime only when idle + Wi-Fi + not Data Saver
+                val net = NetworkMonitor.status.value
+                val dataSaver = settings.resolveDataSaver(net)
+                val firstTrending = tr.items.firstOrNull()
+                if (firstTrending != null && net.isOnline && net.isWifi && !dataSaver) {
+                    delay(450L)
+                    runCatching {
+                        animeRepo.getDetailCore(
+                            source = firstTrending.source,
+                            id = firstTrending.id,
+                            forceRefresh = false,
+                            priority = RequestPriority.BACKGROUND
+                        )
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: TerminalApiException) {
