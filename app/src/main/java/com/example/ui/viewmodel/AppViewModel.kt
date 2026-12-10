@@ -1,0 +1,469 @@
+package com.example.ui.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.AniLsApplication
+import com.example.data.api.HttpDebugLog
+import com.example.data.api.HttpLogEntry
+import com.example.data.api.MockFailMode
+import com.example.data.api.NetworkMonitor
+import com.example.data.api.ProviderFailureStats
+import com.example.data.model.Anime
+import com.example.data.model.AnimeSource
+import com.example.data.model.AppFontOption
+import com.example.data.model.AppSettings
+import com.example.data.model.AppThemeMode
+import com.example.data.model.DataSaverMode
+import com.example.data.model.FontSizeScale
+import com.example.data.model.HdPostersMode
+import com.example.data.model.LibraryEntry
+import com.example.data.model.LibraryStatus
+import com.example.data.model.NetworkStatusState
+import com.example.data.model.PosterFxMode
+import com.example.data.model.TitleLanguage
+import com.example.data.model.ViewMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+data class BootState(
+    val visible: Boolean = true,
+    val progressSegments: Int = 2,
+    val sourceStatus: Map<AnimeSource, Boolean?> = mapOf(
+        AnimeSource.ANILIST to null,
+        AnimeSource.JIKAN to null,
+        AnimeSource.KITSU to null
+    ),
+    val ready: Boolean = false
+)
+
+data class ToastState(
+    val message: String,
+    val undoLabel: String? = null,
+    val onUndo: (() -> Unit)? = null
+)
+
+sealed interface AppNavigationEvent {
+    data class OpenTab(val tabRoute: String, val listStatus: LibraryStatus? = null, val searchQuery: String? = null, val genreFilter: String? = null, val seasonPreset: Boolean = false) : AppNavigationEvent
+    data class OpenDetail(val source: AnimeSource, val id: String) : AppNavigationEvent
+    data object TriggerExport : AppNavigationEvent
+    data object TriggerImport : AppNavigationEvent
+}
+
+class AppViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as AniLsApplication
+    val settingsRepo = app.settingsRepository
+    val animeRepo = app.animeRepository
+    val libraryRepo = app.libraryRepository
+
+    val settings: StateFlow<AppSettings> = settingsRepo.settingsFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+
+    val networkStatus: StateFlow<NetworkStatusState> = NetworkMonitor.status
+
+    val isDataSaverActive: StateFlow<Boolean> = combine(settings, networkStatus) { s, net ->
+        s.resolveDataSaver(net)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val libraryEntries: StateFlow<List<LibraryEntry>> = libraryRepo.entriesFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val libraryMap: StateFlow<Map<String, LibraryEntry>> = libraryEntries
+        .map { list -> list.associateBy { it.uid } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    val activityHeatmap: StateFlow<Map<String, Int>> = libraryRepo.activityHeatmapFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    val serverHealth: StateFlow<Map<AnimeSource, Boolean?>> = animeRepo.serverHealth
+
+    val debugLogs: StateFlow<List<HttpLogEntry>> = HttpDebugLog.entries
+    val sessionBytesUsed: StateFlow<Long> = HttpDebugLog.sessionBytesUsed
+    val providerStats: StateFlow<Map<String, ProviderFailureStats>> = HttpDebugLog.statsByProvider
+    val appErrors: StateFlow<List<String>> = HttpDebugLog.errors
+    val mockFailMode: StateFlow<MockFailMode> = HttpDebugLog.mockFailMode
+
+    private val _imageCacheBytes = MutableStateFlow(0L)
+    val imageCacheBytes: StateFlow<Long> = _imageCacheBytes.asStateFlow()
+
+    private val _bootState = MutableStateFlow(BootState())
+    val bootState: StateFlow<BootState> = _bootState.asStateFlow()
+
+    private val _toastState = MutableStateFlow<ToastState?>(null)
+    val toastState: StateFlow<ToastState?> = _toastState.asStateFlow()
+
+    private val _quickAddAnime = MutableStateFlow<Anime?>(null)
+    val quickAddAnime: StateFlow<Anime?> = _quickAddAnime.asStateFlow()
+
+    private val _sourceSheetOpen = MutableStateFlow(false)
+    val sourceSheetOpen: StateFlow<Boolean> = _sourceSheetOpen.asStateFlow()
+
+    private val _cmdBarOpen = MutableStateFlow(false)
+    val cmdBarOpen: StateFlow<Boolean> = _cmdBarOpen.asStateFlow()
+
+    private val _helpOutput = MutableStateFlow<List<String>?>(null)
+    val helpOutput: StateFlow<List<String>?> = _helpOutput.asStateFlow()
+
+    private val _navEvents = MutableSharedFlow<AppNavigationEvent>(extraBufferCapacity = 8)
+    val navEvents = _navEvents.asSharedFlow()
+
+    init {
+        runBootSequence()
+        refreshImageCacheStats()
+    }
+
+    private fun runBootSequence() {
+        // Non-blocking boot splash: probes run concurrently and Home never waits past ~1.1s
+        viewModelScope.launch {
+            _bootState.value = BootState(visible = true, progressSegments = 5)
+            val pingJob = launch {
+                if (NetworkMonitor.status.value.isOnline) {
+                    animeRepo.pingAllSources { partial ->
+                        val answered = partial.values.count { it != null }
+                        _bootState.value = _bootState.value.copy(
+                            progressSegments = (6 + answered * 4).coerceAtMost(18),
+                            sourceStatus = partial
+                        )
+                    }
+                }
+            }
+            withTimeoutOrNull(900L) { pingJob.join() }
+            _bootState.value = _bootState.value.copy(
+                progressSegments = 20,
+                ready = true
+            )
+            delay(180L)
+            _bootState.value = _bootState.value.copy(visible = false)
+
+            val prevCrash = HttpDebugLog.errors.value.firstOrNull { it.startsWith("PREV CRASH:") }
+            if (prevCrash != null) {
+                showToast("RECOVERED FROM PREVIOUS ERROR // SEE SYS > DEBUG")
+            }
+        }
+    }
+
+    fun repingSources() {
+        viewModelScope.launch {
+            if (!NetworkMonitor.status.value.isOnline) {
+                showToast("ERR NET // OFFLINE")
+                return@launch
+            }
+            showToast("PINGING AL / MAL / KT…")
+            val statusMap = animeRepo.pingAllSources()
+            val upList = statusMap.entries.filter { it.value }.joinToString(",") { it.key.shortCode }
+            showToast(if (upList.isNotBlank()) "ONLINE: $upList" else "ERR // ALL SERVERS UNREACHABLE")
+        }
+    }
+
+    fun refreshImageCacheStats() {
+        viewModelScope.launch {
+            val bytes = withContext(Dispatchers.IO) { app.getImageCacheBytes() }
+            _imageCacheBytes.value = bytes
+        }
+    }
+
+    fun clearImageCache() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { app.clearImageCache() }
+            _imageCacheBytes.value = 0L
+            showToast("IMAGE CACHE CLEARED")
+        }
+    }
+
+    fun setMockFailMode(mode: MockFailMode) {
+        HttpDebugLog.setMockFailMode(mode)
+        showToast("MOCK_FAIL → ${mode.label}")
+    }
+
+    fun clearDebugLog() {
+        HttpDebugLog.clear()
+        showToast("DEBUG LOG CLEARED")
+    }
+
+    fun skipBoot() {
+        _bootState.value = _bootState.value.copy(visible = false)
+    }
+
+    fun showToast(message: String, undoLabel: String? = null, onUndo: (() -> Unit)? = null) {
+        _toastState.value = ToastState(message, undoLabel, onUndo)
+    }
+
+    fun dismissToast() {
+        _toastState.value = null
+    }
+
+    fun openQuickAdd(anime: Anime) {
+        _quickAddAnime.value = anime
+    }
+
+    fun closeQuickAdd() {
+        _quickAddAnime.value = null
+    }
+
+    fun setSourceSheetOpen(open: Boolean) {
+        _sourceSheetOpen.value = open
+    }
+
+    fun toggleCmdBar(open: Boolean? = null) {
+        _cmdBarOpen.value = open ?: !_cmdBarOpen.value
+    }
+
+    fun closeHelpOutput() {
+        _helpOutput.value = null
+    }
+
+    fun addOrUpdateStatus(anime: Anime, status: LibraryStatus) {
+        viewModelScope.launch {
+            val prev = libraryRepo.addOrUpdateStatus(anime, status)
+            val title = anime.title.preferred(settings.value.titleLanguage)
+            showToast(
+                message = "${if (prev == null) "ADDED" else "UPDATED"}: $title → ${status.label}",
+                undoLabel = "UNDO",
+                onUndo = {
+                    viewModelScope.launch {
+                        if (prev == null) libraryRepo.removeEntry(anime.uid)
+                        else libraryRepo.restoreSnapshot(prev)
+                    }
+                }
+            )
+        }
+    }
+
+    fun incrementEpisode(uid: String, delta: Int) {
+        viewModelScope.launch {
+            val (prev, updated) = libraryRepo.incrementEpisode(uid, delta)
+            if (prev != null && updated != null && prev.episodesWatched != updated.episodesWatched) {
+                val title = updated.displayTitle(settings.value.titleLanguage)
+                showToast(
+                    message = "$title // EP ${updated.episodesWatched.toString().padStart(2, '0')}",
+                    undoLabel = "UNDO",
+                    onUndo = {
+                        viewModelScope.launch { libraryRepo.restoreSnapshot(prev) }
+                    }
+                )
+            }
+        }
+    }
+
+    fun updateScore(uid: String, score: Int) {
+        viewModelScope.launch {
+            val existing = libraryRepo.getEntry(uid) ?: return@launch
+            libraryRepo.upsertEntry(existing.copy(userScore = score.coerceIn(0, 10)), recordWatchEvent = false)
+            showToast("SCORE SET: $score / 10")
+        }
+    }
+
+    fun removeFromLibrary(uid: String) {
+        viewModelScope.launch {
+            val prev = libraryRepo.removeEntry(uid)
+            if (prev != null) {
+                val title = prev.displayTitle(settings.value.titleLanguage)
+                showToast(
+                    message = "REMOVED: $title",
+                    undoLabel = "UNDO",
+                    onUndo = {
+                        viewModelScope.launch { libraryRepo.restoreSnapshot(prev) }
+                    }
+                )
+            }
+        }
+    }
+
+    fun toggleFavorite(anime: Anime) {
+        viewModelScope.launch {
+            val nowFav = libraryRepo.toggleFavorite(anime)
+            val title = anime.title.preferred(settings.value.titleLanguage)
+            showToast(if (nowFav) "FAVORITED: $title" else "UNFAVORITED: $title")
+        }
+    }
+
+    fun navigateToDetail(source: AnimeSource, id: String) {
+        _navEvents.tryEmit(AppNavigationEvent.OpenDetail(source, id))
+    }
+
+    fun navigateToFindWithGenre(genre: String) {
+        _navEvents.tryEmit(AppNavigationEvent.OpenTab("find", genreFilter = genre))
+    }
+
+    fun navigateToFindSeasonal() {
+        _navEvents.tryEmit(AppNavigationEvent.OpenTab("find", seasonPreset = true))
+    }
+
+    fun navigateToFindBrowse() {
+        _navEvents.tryEmit(AppNavigationEvent.OpenTab("find"))
+    }
+
+    fun setTheme(mode: AppThemeMode) = viewModelScope.launch { settingsRepo.updateTheme(mode) }
+    fun setFont(font: AppFontOption) = viewModelScope.launch { settingsRepo.updateFont(font) }
+    fun setFontSize(scale: FontSizeScale) = viewModelScope.launch { settingsRepo.updateFontSize(scale) }
+    fun setTitleLang(lang: TitleLanguage) = viewModelScope.launch { settingsRepo.updateTitleLang(lang) }
+    fun setPrimarySource(source: AnimeSource) = viewModelScope.launch {
+        animeRepo.resetSourceHealth(source)
+        settingsRepo.updatePrimarySource(source)
+        showToast("SRC → ${source.displayName}")
+    }
+    fun setFallbackChain(enabled: Boolean) = viewModelScope.launch { settingsRepo.updateFallbackChain(enabled) }
+    fun setShowAdult(enabled: Boolean) = viewModelScope.launch { settingsRepo.updateShowAdult(enabled) }
+    fun setPosterFx(mode: PosterFxMode) = viewModelScope.launch { settingsRepo.updatePosterFx(mode) }
+    fun setGrain(enabled: Boolean) = viewModelScope.launch { settingsRepo.updateGrain(enabled) }
+    fun setScanlines(enabled: Boolean) = viewModelScope.launch { settingsRepo.updateScanlines(enabled) }
+    fun setHaptics(enabled: Boolean) = viewModelScope.launch { settingsRepo.updateHaptics(enabled) }
+    fun setDefaultViewMode(mode: ViewMode) = viewModelScope.launch { settingsRepo.updateDefaultViewMode(mode) }
+    fun setDataSaverMode(mode: DataSaverMode) = viewModelScope.launch {
+        settingsRepo.updateDataSaverMode(mode)
+        showToast("DATA SAVER → ${mode.label}")
+    }
+    fun setHdPostersMode(mode: HdPostersMode) = viewModelScope.launch {
+        settingsRepo.updateHdPostersMode(mode)
+        showToast("HD POSTERS → ${mode.label}")
+    }
+    fun setImageCacheMb(mb: Int) = viewModelScope.launch {
+        settingsRepo.updateImageCacheMb(mb)
+        showToast("IMAGE CACHE LIMIT → $mb MB")
+    }
+    fun setTapToLoadImages(enabled: Boolean) = viewModelScope.launch {
+        settingsRepo.updateTapToLoadImages(enabled)
+    }
+
+    fun clearCache() = viewModelScope.launch {
+        animeRepo.clearCache()
+        showToast("API CACHE CLEARED")
+    }
+
+    fun resetApp() = viewModelScope.launch {
+        libraryRepo.resetAllData()
+        animeRepo.clearCache()
+        withContext(Dispatchers.IO) { app.clearImageCache() }
+        _imageCacheBytes.value = 0L
+        settingsRepo.resetAll()
+        showToast("ALL LOCAL DATA RESET")
+    }
+
+    fun executeCommand(rawInput: String) {
+        val cmd = rawInput.trim()
+        if (cmd.isBlank()) return
+        val lower = cmd.lowercase()
+        val parts = lower.split(Regex("\\s+"), limit = 2)
+        val verb = parts[0]
+        val arg = parts.getOrNull(1)?.trim().orEmpty()
+
+        when (verb) {
+            "search", "s", "find" -> {
+                val query = cmd.substringAfter(' ', "").trim()
+                if (query.isNotBlank()) {
+                    _navEvents.tryEmit(AppNavigationEvent.OpenTab("find", searchQuery = query))
+                } else {
+                    _navEvents.tryEmit(AppNavigationEvent.OpenTab("find"))
+                }
+                _cmdBarOpen.value = false
+            }
+            "src", "source" -> {
+                val target = when (arg) {
+                    "anilist", "al" -> AnimeSource.ANILIST
+                    "jikan", "mal" -> AnimeSource.JIKAN
+                    "kitsu", "kt" -> AnimeSource.KITSU
+                    else -> null
+                }
+                if (target != null) {
+                    setPrimarySource(target)
+                    _cmdBarOpen.value = false
+                } else {
+                    showToast("ERR // UNKNOWN SOURCE: $arg")
+                }
+            }
+            "theme" -> {
+                val mode = when (arg) {
+                    "paper" -> AppThemeMode.PAPER
+                    "ink" -> AppThemeMode.INK
+                    "blueprint" -> AppThemeMode.BLUEPRINT
+                    "system", "auto" -> AppThemeMode.SYSTEM
+                    else -> null
+                }
+                if (mode != null) {
+                    setTheme(mode)
+                    showToast("THEME → ${mode.label}")
+                    _cmdBarOpen.value = false
+                } else {
+                    showToast("ERR // UNKNOWN THEME: $arg")
+                }
+            }
+            "font" -> {
+                val font = AppFontOption.entries.firstOrNull {
+                    it.displayName.lowercase().contains(arg)
+                }
+                if (font != null) {
+                    setFont(font)
+                    showToast("FONT → ${font.displayName.uppercase()}")
+                    _cmdBarOpen.value = false
+                } else {
+                    showToast("ERR // UNKNOWN FONT: $arg")
+                }
+            }
+            "list", "lst" -> {
+                val st = when (arg) {
+                    "watching", "watch" -> LibraryStatus.WATCHING
+                    "completed", "done" -> LibraryStatus.COMPLETED
+                    "hold", "onhold", "on hold" -> LibraryStatus.ON_HOLD
+                    "dropped", "drop" -> LibraryStatus.DROPPED
+                    "plan", "ptw" -> LibraryStatus.PLAN_TO_WATCH
+                    else -> null
+                }
+                _navEvents.tryEmit(AppNavigationEvent.OpenTab("list", listStatus = st))
+                _cmdBarOpen.value = false
+            }
+            "random", "rand" -> {
+                _cmdBarOpen.value = false
+                viewModelScope.launch {
+                    showToast("FETCHING RANDOM ANIME…")
+                    val s = settings.value
+                    val pick = animeRepo.getRandomPopular(s.primarySource, s.showAdult)
+                    if (pick != null) {
+                        _navEvents.tryEmit(AppNavigationEvent.OpenDetail(pick.source, pick.id))
+                    } else {
+                        showToast("ERR // COULD NOT FETCH RANDOM TITLE")
+                    }
+                }
+            }
+            "export" -> {
+                _cmdBarOpen.value = false
+                _navEvents.tryEmit(AppNavigationEvent.TriggerExport)
+            }
+            "import" -> {
+                _cmdBarOpen.value = false
+                _navEvents.tryEmit(AppNavigationEvent.TriggerImport)
+            }
+            "help", "?" -> {
+                _cmdBarOpen.value = false
+                _helpOutput.value = listOf(
+                    "ANI_LS // COMMAND REFERENCE",
+                    "────────────────────────────────────",
+                    "search <text>   :: Open Find with query",
+                    "src al|mal|kt   :: Switch primary source",
+                    "theme <mode>    :: paper | ink | blueprint",
+                    "font <name>     :: geist | jetbrains | space...",
+                    "list <status>   :: watching|completed|hold|dropped|plan",
+                    "random          :: Open random popular anime",
+                    "export          :: Export library JSON",
+                    "import          :: Import library JSON",
+                    "help            :: Show this reference"
+                )
+            }
+            else -> {
+                _navEvents.tryEmit(AppNavigationEvent.OpenTab("find", searchQuery = cmd))
+                _cmdBarOpen.value = false
+            }
+        }
+    }
+}

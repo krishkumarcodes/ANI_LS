@@ -1,0 +1,54 @@
+# CHANGELOG
+
+All notable changes to **ANI_LS** are documented in this file.
+Every release produces a preserved, versioned APK under [`apk/`](./apk) and on [GitHub Releases](https://github.com/krishkumarcodes/ANI_LS/releases), with the latest release always marked **STABLE**.
+
+---
+
+## [1.0.2] — 2026-12-09 `[STABLE]`
+**Artifact:** `apk/ANI_LS-v1.0.2-stable.apk` (`versionCode: 3`, `20M`, SHA-256: `0e5cb8c8f4e7fac84508c7aaf942bbadbefd9b6dd9561954f8c31771a91cfb28`)
+
+### Optimized, Hardened & Added
+- **Networking & Resilience (`NetworkClient`, `NetworkMonitor`, Providers):** Added per-provider token buckets + `USER`/`BACKGROUND` priority queuing (`AL <= 30/min`, `JIKAN >= 400ms`, `KITSU <= 5/s`), reactive `ConnectivityManager` offline fast-fail, in-flight request deduplication, jittered exponential retries (`600ms/1500ms/3500ms`), and 3-failure -> 60s cooldown + half-open circuit breakers.
+- **Minimal Payloads & Lazy Loading (~65–88% Data Reduction):** Split list queries (`LIST_CARD_FIELDS` on AniList, sparse `fields[anime]` on Kitsu) from Detail Core + lazy sections (`Characters`, `Relations & Recs`, `Episodes`, `Pictures`, and explicit `[ COMPARE SOURCES ]`), staggered Home waves, enforced min-2-char search with sequence guard, and implemented TTL matrix (`5m` search .. `7d` genres) with `v2:` schema keys and 150-row Room LRU pruning.
+- **Width-Aware Images & Data Saver:** Replaced `.best` card loading with `AnimePoster.selectForWidth(...)`, capped Coil decode concurrency (`6 max / 4 per host`) + `RGB_565` + configurable LRU disk cache (**50 / 120 / 250 / 500 MB**, default **120 MB**), added full-screen HD poster viewer, plus **Data Saver (`AUTO | ON | OFF`)**, **HD Posters (`WIFI ONLY | ALWAYS | NEVER`)**, and **Tap-to-Load** gallery controls.
+- **Crash-Proofing, Battery & `SYS > DEBUG` Lab:** Added uncaught exception breadcrumbs (`PREV CRASH`), safe per-item JSON parsers, `TuiSafeErrorCard` recovery panels, `Lifecycle.State.STARTED` countdown tickers, `300ms` coalesced episode writes, and a new `SYS > DEBUG` tab with 100-entry HTTP ring buffer, byte/provider telemetry, and `MOCK_FAIL` (`429 | 500 | MALFORMED`) toggles. See [`OPTIMIZATION_AUDIT.md`](./OPTIMIZATION_AUDIT.md).
+
+---
+
+## [1.0.1] — 2026-12-09 `[ARCHIVED]`
+**Artifact:** `apk/ANI_LS-v1.0.1-stable.apk` (`versionCode: 2`, `20M`, SHA-256: `41d660ef412a9f39575a2bfb3b3f3f6087700934d5067b02b3b2b5c53e898972`)
+
+### Fixed & Optimized
+- **Multi-Server Reliability (`[AL]` AniList, `[MAL]` Jikan, `[KT]` Kitsu):** Added a 45-second per-source circuit breaker with live health badges & instant re-ping (`SourceSwitcherSheet` & `SYS`), fixed GraphQL error parsing on AniList, eliminated mutex blocking in `JikanProvider` throttling & parallelized detail fetches, and fixed Kitsu genre slug normalization (`slice-of-life`, `science-fiction`), adult/score filtering, and lightweight sideloading (`<0.5s` details).
+- **Search & Source Synchronization:** Fixed debounce self-cancellation on query updates, added IME keyboard `Search` action + `[GO]` button + summary/reset strip, preserved native relevance ranking for trending search queries, synced active source changes across `HOM`/`FND`/`CAL`, and fixed infinite scroll triggers.
+- **Performance & Caching:** Added deterministic filter cache keys, bounded L1 `LruCache` over Room L2 storage, fast 3.5s/4.5s probe client, shared OkHttp `ConnectionPool` across API calls & Coil poster caching, and `Dispatchers.Default` JSON parsing.
+
+---
+
+## [1.0.0] — 2026-12-09 `[ARCHIVED]`
+**Artifact:** `apk/ANI_LS-v1.0.0-stable.apk` (`versionCode: 1`)
+
+### Added
+- **Terminal-UI Design System:**
+  - Three switchable palettes: `PAPER` (warm beige + burnt vermilion), `INK` (deep ink black + warm bone), and `BLUEPRINT` (architectural navy-on-ivory), plus `SYSTEM (AUTO)`.
+  - 24dp graph-paper grid canvas, toggleable procedural film grain, optional CRT scanlines, corner brackets (`┌ ┐ └ ┘`), dotted rules, and segmented block progress bars (`▮▮▮▮▮▯▯▯`).
+  - Bundled dot-matrix & monospace typography: **Doto** (display), **DotGothic16** (Japanese native titles), and 7 switchable `[OFL]` fonts (**Geist Mono**, **JetBrains Mono**, **Fragment Mono**, **IBM Plex Mono**, **Space Mono**, **Martian Mono**, **Silkscreen**).
+  - Poster treatments: `COLOR` (10% halftone dot overlay) and `MONO DITHER` (desaturated high-contrast dither matrix), plus block-spinner loading and `[ NO IMG ]` ASCII fallback.
+- **3 Live Data Sources + Fallback Chain:**
+  - **AniList GraphQL API** (trending, seasonal, top/popular, full detail, airing schedules, genres, `429 Retry-After` handling).
+  - **Jikan v4 REST / MyAnimeList** (390ms throttled request queue, retries, full details, episodes, pictures, schedules).
+  - **Kitsu JSON:API** (sideloaded `included` resolution, MAL ID cross-mapping, streaming links).
+  - Per-screen `[AL] [MAL] [KT]` source switcher and cross-source score comparison on Detail screens.
+- **Core Screens & Navigation:**
+  - **Boot Splash:** Parallel live source health probes (`[OK]` / `[FAIL]`) with segmented boot bar and tap-to-skip.
+  - **`HOM` (Home):** Live Doto weekday header, Continue Watching with inline `+1 EP` & undo toast, Airing Today countdowns, Trending, This Season, Top Rated, Most Popular, and Library Stats strip.
+  - **`FND` (Find):** Debounced live search (`400ms`), recent searches history, multi-facet Filter bottom sheet (format, status, season, year, genres, sort, min score), `GRID | LIST | TABLE` views, infinite scroll.
+  - **`LST` (My List):** Status tabs with counts, local filter/sort, swipe gestures (`+1 EP` / status sheet), completion prompt, offline snapshot rendering, SAF JSON/MAL-XML export & JSON import.
+  - **`CAL` (Calendar):** Weekly `MON–SUN` airing timeline in local device timezone with `ALL | MY LIST` filter and `WATCHING` pinning.
+  - **`Detail`:** Hero banner, bracketed poster, cross-source scores, next-episode reminder (`AlarmManager` notification or `.ics` export), synopsis, episode checklist, characters & VAs, relations, recommendations, and editable `MY ENTRY` panel.
+  - **`SYS` (Stats, Settings, About):** Equalizer-style score distribution histogram, genre breakdown, 12-week activity heatmap (`░▒▓█`), theme/font/FX settings, developer profile, and MIT license credits.
+  - **`>_` Command Bar:** Autocomplete terminal prompt supporting `search`, `src`, `theme`, `font`, `list`, `random`, `export`, `import`, and `help`.
+- **On-Device Persistence & Open Source:**
+  - Offline-first storage via **Room SQLite**, **Jetpack DataStore**, and **Coil** 64MB disk poster cache.
+  - Added MIT `LICENSE`, Developer Profile, and Robolectric unit test suite.

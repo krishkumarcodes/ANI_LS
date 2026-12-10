@@ -1,0 +1,59 @@
+name: Build & Release Stable APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag (e.g. 1.0.1)'
+        required: true
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run unit & Robolectric tests
+        run: ./gradlew :app:testDebugUnitTest
+
+      - name: Build & archive versioned APK to apk/
+        run: ./gradlew :app:archiveStableApk
+
+      - name: Determine release metadata
+        id: meta
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VER="${TAG#v}"
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            VER="${{ github.event.inputs.version }}"
+            TAG="v${VER}"
+          fi
+          APK_FILE=$(ls apk/ANI_LS-v*-stable.apk | sort -V | tail -n 1)
+          echo "tag=${TAG}" >> $GITHUB_OUTPUT
+          echo "version=${VER}" >> $GITHUB_OUTPUT
+          echo "apk=${APK_FILE}" >> $GITHUB_OUTPUT
+
+      - name: Create or update GitHub Release (Stable)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "ANI_LS ${{ steps.meta.outputs.tag }} (Stable)"
+          generate_release_notes: true
+          make_latest: true
+          prerelease: false
+          files: ${{ steps.meta.outputs.apk }}

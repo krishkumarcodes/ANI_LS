@@ -1,0 +1,6 @@
+{
+  "name": "ANI_LS",
+  "description": "A terminal-UI anime list and discovery app powered by AniList, MyAnimeList (Jikan), and Kitsu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

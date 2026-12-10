@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="0"
+                android:startY="0"
+                android:endX="108"
+                android:endY="108"
+                android:type="linear">
+                <item android:offset="0" android:color="#151512" />
+                <item android:offset="1" android:color="#0A0A08" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Faint pixel dither accent in bottom-right -->
+    <path
+        android:fillColor="#1FE7E4DA"
+        android:pathData="M84,84h4v4h-4z M92,84h4v4h-4z M88,88h4v4h-4z M96,88h4v4h-4z M84,92h4v4h-4z M92,92h4v4h-4z M88,96h4v4h-4z" />
+</vector>
