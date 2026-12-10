@@ -40,10 +40,6 @@ data class AnimePoster(
     val thumb: String get() = small.ifBlank { medium.ifBlank { large } }
     val card: String get() = medium.ifBlank { small.ifBlank { large } }
 
-    /**
-     * Picks the smallest crisp poster URL appropriate for [widthDp] and current data policy.
-     * Reserves [large] (`extraLarge` / `original`) for detail hero on HD or full-screen viewer.
-     */
     fun selectForWidth(
         widthDp: Int,
         hdMode: HdPostersMode = HdPostersMode.WIFI_ONLY,
@@ -75,10 +71,51 @@ data class ExternalLinkItem(
     val url: String
 )
 
+data class AnimeTag(
+    val name: String,
+    val category: String = "",
+    val rank: Int = 0,
+    val isMediaSpoiler: Boolean = false
+)
+
+data class FilterCatalogItem(
+    val name: String,
+    val category: String = "Genre",
+    val slug: String? = null,
+    val isAdult: Boolean = false
+)
+
+data class FilterPreset(
+    val name: String,
+    val filter: AnimeFilter
+)
+
+data class AnimeScoreBin(
+    val score: Int,
+    val amount: Int
+)
+
+data class AnimeStatusDist(
+    val status: String,
+    val amount: Int
+)
+
+data class AnimeRankingItem(
+    val rank: Int,
+    val type: String,
+    val context: String
+)
+
+data class AnimeThemes(
+    val openings: List<String> = emptyList(),
+    val endings: List<String> = emptyList()
+)
+
 data class AnimeCharacter(
     val name: String,
     val role: String,
     val imageUrl: String?,
+    val description: String? = null,
     val voiceActorName: String? = null,
     val voiceActorImageUrl: String? = null
 )
@@ -115,7 +152,9 @@ enum class DetailSection {
     CHARACTERS,
     RELATIONS_RECS,
     EPISODES,
-    PICTURES
+    PICTURES,
+    STATS,
+    THEMES
 }
 
 data class Anime(
@@ -133,6 +172,8 @@ data class Anime(
     val scoreCount: Int? = null,
     val rank: Int? = null,
     val popularity: Int? = null,
+    val popularityRank: Int? = null,
+    val membersCount: Int? = null,
     val favorites: Int? = null,
     val format: String? = null,
     val status: String? = null,
@@ -143,8 +184,14 @@ data class Anime(
     val startDate: String? = null,
     val endDate: String? = null,
     val ageRating: String? = null,
+    val sourceMaterial: String? = null,
+    val countryOfOrigin: String? = null,
+    val synonyms: List<String> = emptyList(),
+    val licensedBy: List<String> = emptyList(),
     val genres: List<String> = emptyList(),
+    val tags: List<AnimeTag> = emptyList(),
     val studios: List<String> = emptyList(),
+    val producers: List<String> = emptyList(),
     val nextEpisode: NextEpisodeInfo? = null,
     val trailerUrl: String? = null,
     val externalLinks: List<ExternalLinkItem> = emptyList(),
@@ -153,7 +200,11 @@ data class Anime(
     val recommendations: List<AnimeRecommendation> = emptyList(),
     val staff: List<AnimeStaffMember> = emptyList(),
     val episodeList: List<AnimeEpisode> = emptyList(),
-    val pictures: List<String> = emptyList()
+    val pictures: List<String> = emptyList(),
+    val scoreDistribution: List<AnimeScoreBin> = emptyList(),
+    val statusDistribution: List<AnimeStatusDist> = emptyList(),
+    val rankings: List<AnimeRankingItem> = emptyList(),
+    val themes: AnimeThemes? = null
 )
 
 data class AiringScheduleItem(
@@ -183,20 +234,31 @@ data class AnimeFilter(
     val status: String? = null,
     val season: String? = null,
     val year: Int? = null,
+    val yearFrom: Int? = null,
+    val yearTo: Int? = null,
+    val studio: String? = null,
     val genres: List<String> = emptyList(),
+    val excludedGenres: List<String> = emptyList(),
+    val tags: List<String> = emptyList(),
+    val excludedTags: List<String> = emptyList(),
     val sort: SortOption = SortOption.TRENDING,
-    val minScore: Int = 0
+    val minScore: Int = 0,
+    val minScoreTenths: Int = minScore * 10
 ) {
+    val resolvedMinScoreTenths: Int
+        get() = if (minScoreTenths > 0) minScoreTenths else minScore * 10
+
     val activeCount: Int
         get() = listOfNotNull(
             format,
             status,
             season,
             year?.toString(),
-            if (genres.isNotEmpty()) "g" else null,
-            if (minScore > 0) "s" else null,
+            if (year == null && (yearFrom != null || yearTo != null)) "yr" else null,
+            studio,
+            if (resolvedMinScoreTenths > 0) "s" else null,
             if (sort != SortOption.TRENDING) "sort" else null
-        ).size
+        ).size + genres.size + excludedGenres.size + tags.size + excludedTags.size
 
     val isEmpty: Boolean
         get() = query.isBlank() && activeCount == 0
@@ -215,7 +277,8 @@ data class PageResult<T>(
     val hasNextPage: Boolean,
     val actualSource: AnimeSource,
     val isFallback: Boolean = false,
-    val isCachedOffline: Boolean = false
+    val isCachedOffline: Boolean = false,
+    val totalCount: Int? = null
 )
 
 data class LibraryEntry(

@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 
 data class DetailUiState(
     val loading: Boolean = true,
+    val switchingSource: Boolean = false,
     val isOfflineCached: Boolean = false,
     val error: String? = null,
     val anime: Anime? = null,
@@ -62,7 +63,6 @@ class DetailViewModel(application: Application) : AndroidViewModel(application) 
         detailLoadJob = viewModelScope.launch {
             _uiState.value = DetailUiState(loading = true)
             try {
-                // Core detail only on open: synopsis, stats, trailer, specs, genres (zero sub-section burst)
                 val (anime, isCached) = animeRepo.getDetailCore(
                     source = source,
                     id = id,
@@ -74,6 +74,8 @@ class DetailViewModel(application: Application) : AndroidViewModel(application) 
                     if (anime.relations.isNotEmpty() || anime.recommendations.isNotEmpty()) add(DetailSection.RELATIONS_RECS)
                     if (anime.episodeList.isNotEmpty()) add(DetailSection.EPISODES)
                     if (anime.pictures.isNotEmpty()) add(DetailSection.PICTURES)
+                    if (anime.scoreDistribution.isNotEmpty() || anime.statusDistribution.isNotEmpty()) add(DetailSection.STATS)
+                    if (anime.themes != null) add(DetailSection.THEMES)
                 }
                 _uiState.value = DetailUiState(
                     loading = false,
@@ -88,7 +90,6 @@ class DetailViewModel(application: Application) : AndroidViewModel(application) 
                     loadedSections = alreadyPopulated
                 )
 
-                // Keep library metadata snapshot fresh if older than 7 days
                 val libEntry = _libraryEntry.value
                 if (libEntry != null && System.currentTimeMillis() - libEntry.updatedAt > 7L * 86400_000L) {
                     libraryRepo.upsertEntry(
@@ -111,6 +112,26 @@ class DetailViewModel(application: Application) : AndroidViewModel(application) 
                     loading = false,
                     error = "ERR NET // ${e.message?.take(42) ?: "DETAIL FAILED"}"
                 )
+            }
+        }
+    }
+
+    fun switchDetailSource(
+        targetSource: AnimeSource,
+        onNotFound: (String) -> Unit,
+        onResolved: (AnimeSource, String) -> Unit
+    ) {
+        val anime = _uiState.value.anime ?: return
+        if (anime.source == targetSource) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(switchingSource = true)
+            val resolved = animeRepo.resolveCrossSourceTarget(anime, targetSource)
+            _uiState.value = _uiState.value.copy(switchingSource = false)
+            if (resolved != null) {
+                loadedKey = null
+                onResolved(resolved.first, resolved.second)
+            } else {
+                onNotFound("NOT FOUND ON ${targetSource.displayName}")
             }
         }
     }
@@ -170,6 +191,16 @@ class DetailViewModel(application: Application) : AndroidViewModel(application) 
                 libraryRepo.addOrUpdateStatus(anime, LibraryStatus.WATCHING)
             }
             libraryRepo.toggleEpisodeChecked(anime.uid, epNumber)
+        }
+    }
+
+    fun markEpisodesUpTo(epNumber: Int) {
+        val anime = _uiState.value.anime ?: return
+        viewModelScope.launch {
+            if (_libraryEntry.value == null) {
+                libraryRepo.addOrUpdateStatus(anime, LibraryStatus.WATCHING)
+            }
+            libraryRepo.markEpisodesUpTo(anime.uid, epNumber)
         }
     }
 

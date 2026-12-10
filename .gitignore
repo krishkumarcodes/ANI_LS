@@ -19,3 +19,6 @@ debug.keystore
 debug.keystore.base64
 .build-outputs/
 .android-preview/
+/public/
+/.aistudio/
+metadata.json

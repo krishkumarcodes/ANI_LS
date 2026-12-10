@@ -19,15 +19,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.TuiTheme
 import kotlin.random.Random
+
+@Composable
+fun rememberReducedMotion(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
+    }
+}
 
 @Composable
 fun TuiCanvasScaffoldBackground(
@@ -37,19 +49,14 @@ fun TuiCanvasScaffoldBackground(
     val colors = TuiTheme.colors
     val settings = TuiTheme.settings
     val dataSaverActive = TuiTheme.isDataSaverActive
-    val context = LocalContext.current
-    val reducedMotion = remember(context) {
-        runCatching {
-            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        }.getOrDefault(false)
-    }
+    val reducedMotion = rememberReducedMotion()
     val renderGrain = settings.grainEnabled && !dataSaverActive && !reducedMotion
 
     val noisePoints = remember(renderGrain) {
         if (!renderGrain) emptyList()
         else {
             val rng = Random(1337)
-            List(1200) {
+            List(1100) {
                 Triple(rng.nextFloat(), rng.nextFloat(), rng.nextFloat())
             }
         }
@@ -60,7 +67,7 @@ fun TuiCanvasScaffoldBackground(
             .fillMaxSize()
             .background(colors.bg)
     ) {
-        // 24dp graph-paper grid
+        // 24dp graph-paper grid tuned per palette
         Canvas(modifier = Modifier.fillMaxSize()) {
             val step = 24.dp.toPx()
             var x = 0f
@@ -87,10 +94,10 @@ fun TuiCanvasScaffoldBackground(
 
         content()
 
-        // Optional subtle film grain overlay (auto-disabled in Data Saver or reduced motion)
+        // Optional subtle film grain overlay using palette's tuned grainAlpha
         if (renderGrain && noisePoints.isNotEmpty()) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val alphaBase = if (colors.isDark) 0.055f else 0.045f
+                val alphaBase = colors.grainAlpha
                 noisePoints.forEach { (nx, ny, shade) ->
                     val dotColor = if (shade > 0.5f) {
                         colors.ink.copy(alpha = alphaBase * shade)
@@ -106,11 +113,11 @@ fun TuiCanvasScaffoldBackground(
             }
         }
 
-        // Optional subtle scanlines overlay (non-interactive)
+        // Optional subtle scanlines overlay
         if (settings.scanlinesEnabled && !reducedMotion) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val gap = 4.dp.toPx()
-                val lineColor = colors.ink.copy(alpha = 0.045f)
+                val lineColor = colors.ink.copy(alpha = 0.04f)
                 var y = 0f
                 while (y < size.height) {
                     drawLine(
@@ -173,13 +180,14 @@ fun AniLsLogoMark(
     lightTile: Boolean? = null
 ) {
     val colors = TuiTheme.colors
+    val reducedMotion = rememberReducedMotion()
     val useLight = lightTile ?: !colors.isDark
     val tileBg = if (useLight) Color(0xFFD8D3C4) else Color(0xFF0E0E0C)
     val triangleColor = if (useLight) Color(0xFF1A1A17) else Color(0xFFE7E4DA)
     val cursorColor = Color(0xFFD2461C)
     val borderColor = triangleColor.copy(alpha = 0.2f)
 
-    val cursorAlpha = if (blinkCursor) {
+    val cursorAlpha = if (blinkCursor && !reducedMotion) {
         val transition = rememberInfiniteTransition(label = "cursor")
         val a by transition.animateFloat(
             initialValue = 1f,
@@ -204,14 +212,14 @@ fun AniLsLogoMark(
         drawRoundRect(
             color = tileBg,
             size = this.size,
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(28f * u, 28f * u)
+            cornerRadius = CornerRadius(28f * u, 28f * u)
         )
         drawRoundRect(
             color = borderColor,
             topLeft = Offset(u * 2f, u * 2f),
             size = Size(this.size.width - u * 4f, this.size.height - u * 4f),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(26f * u, 26f * u),
-            style = androidx.compose.ui.graphics.drawscope.Stroke(width = u * 2f)
+            cornerRadius = CornerRadius(26f * u, 26f * u),
+            style = Stroke(width = u * 2f)
         )
         val rows = listOf(
             28f to 16f,

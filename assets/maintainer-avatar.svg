@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" fill="none">
+  <rect x="1" y="1" width="94" height="94" rx="4" fill="#151513" stroke="#E7E4DA" stroke-opacity="0.28" stroke-width="2"/>
+  <rect x="8" y="8" width="80" height="80" rx="2" fill="#0C0C0B" stroke="#E7E4DA" stroke-opacity="0.14"/>
+  <!-- 8x8 symmetric TUI pixel identicon matching the app -->
+  <g transform="translate(16, 16)">
+    <!-- Row 0 -->
+    <rect x="16" y="0" width="8" height="8" fill="#E7E4DA"/>
+    <rect x="24" y="0" width="8" height="8" fill="#E7E4DA"/>
+    <rect x="32" y="0" width="8" height="8" fill="#E7E4DA"/>
+    <rect x="40" y="0" width="8" height="8" fill="#E7E4DA"/>
+    <!-- Row 1 -->
+    <rect x="8" y="8" width="8" height="8" fill="#E7E4DA"/>
+    <rect x="48" y="8" width="8" height="8" fill="#E7E4DA"/>
+    <!-- Row 2 -->
+    <rect x="0" y="16" width="8" height="8" fill="#E7E4DA"/>
+    <rect x="16" y="16" width="8" height="8" fill="#E7E4DA"/>
+    <rect x="24" y="16" width="8" height="8" fill="#D2461C"/>
+    <rect x="32" y="16" width="8" height="8" fill="#D2461C"/>
+    <rect x="40" y="16" width="8" height="8" fill="#E7E4DA"/>
+    <rect x="56" y="16" width="8" height="8" fill="#E7E4DA"/>
+    <!-- Row 3 -->
+    <rect x="0" y="24" width="8" height="8" fill="#E7E4DA"/>
+    <rect x="24" y="24" width="8" height="8" fill="#D2461C"/>
+    <rect x="32" y="24" width="8" height="8" fill="#D2461C"/>
+    <rect x="56" y="24" width="8" height="8" fill="#E7E4DA"/>
+    <!-- Row 4 -->
+    <rect x="0" y="32" width="8" height="8" fill="#E7E4DA"/>
+    <rect x="16" y="32" width="8" height="8" fill="#E7E4DA"/>
+    <rect x="24" y="32" width="8" height="8" fill="#E7E4DA"/>
+    <rect x="32" y="32" width="8" height="8" fill="#E7E4DA"/>
+    <rect x="40" y="32" width="8" height="8" fill="#E7E4DA"/>
+    <rect x="56" y="32" width="8" height="8" fill="#E7E4DA"/>
+    <!-- Row 5 -->
+    <rect x="8" y="40" width="8" height="8" fill="#E7E4DA"/>
+    <rect x="24" y="40" width="8" height="8" fill="#D2461C"/>
+    <rect x="32" y="40" width="8" height="8" fill="#D2461C"/>
+    <rect x="48" y="40" width="8" height="8" fill="#E7E4DA"/>
+    <!-- Row 6 -->
+    <rect x="16" y="48" width="8" height="8" fill="#E7E4DA"/>
+    <rect x="40" y="48" width="8" height="8" fill="#E7E4DA"/>
+    <!-- Row 7 -->
+    <rect x="8" y="56" width="8" height="8" fill="#E7E4DA"/>
+    <rect x="16" y="56" width="8" height="8" fill="#E7E4DA"/>
+    <rect x="40" y="56" width="8" height="8" fill="#E7E4DA"/>
+    <rect x="48" y="56" width="8" height="8" fill="#E7E4DA"/>
+  </g>
+</svg>

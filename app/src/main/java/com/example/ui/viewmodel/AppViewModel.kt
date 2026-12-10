@@ -17,10 +17,15 @@ import com.example.data.model.AppThemeMode
 import com.example.data.model.DataSaverMode
 import com.example.data.model.FontSizeScale
 import com.example.data.model.HdPostersMode
+import com.example.data.model.HomeSectionConfig
+import com.example.data.model.HomeSectionId
 import com.example.data.model.LibraryEntry
 import com.example.data.model.LibraryStatus
+import com.example.data.model.NameFontOption
 import com.example.data.model.NetworkStatusState
 import com.example.data.model.PosterFxMode
+import com.example.data.model.SourceHealthInfo
+import com.example.data.model.SourceStatus
 import com.example.data.model.TitleLanguage
 import com.example.data.model.ViewMode
 import kotlinx.coroutines.Dispatchers
@@ -41,10 +46,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 data class BootState(
     val visible: Boolean = true,
     val progressSegments: Int = 2,
-    val sourceStatus: Map<AnimeSource, Boolean?> = mapOf(
-        AnimeSource.ANILIST to null,
-        AnimeSource.JIKAN to null,
-        AnimeSource.KITSU to null
+    val sourceStatus: Map<AnimeSource, SourceHealthInfo> = mapOf(
+        AnimeSource.ANILIST to SourceHealthInfo(AnimeSource.ANILIST, SourceStatus.CHECKING),
+        AnimeSource.JIKAN to SourceHealthInfo(AnimeSource.JIKAN, SourceStatus.CHECKING),
+        AnimeSource.KITSU to SourceHealthInfo(AnimeSource.KITSU, SourceStatus.CHECKING)
     ),
     val ready: Boolean = false
 )
@@ -56,7 +61,15 @@ data class ToastState(
 )
 
 sealed interface AppNavigationEvent {
-    data class OpenTab(val tabRoute: String, val listStatus: LibraryStatus? = null, val searchQuery: String? = null, val genreFilter: String? = null, val seasonPreset: Boolean = false) : AppNavigationEvent
+    data class OpenTab(
+        val tabRoute: String,
+        val listStatus: LibraryStatus? = null,
+        val searchQuery: String? = null,
+        val genreFilter: String? = null,
+        val studioFilter: String? = null,
+        val seasonPreset: Boolean = false
+    ) : AppNavigationEvent
+
     data class OpenDetail(val source: AnimeSource, val id: String) : AppNavigationEvent
     data object TriggerExport : AppNavigationEvent
     data object TriggerImport : AppNavigationEvent
@@ -87,7 +100,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val activityHeatmap: StateFlow<Map<String, Int>> = libraryRepo.activityHeatmapFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
-    val serverHealth: StateFlow<Map<AnimeSource, Boolean?>> = animeRepo.serverHealth
+    val commandHistory: StateFlow<List<String>> = settingsRepo.commandHistoryFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val serverHealth: StateFlow<Map<AnimeSource, SourceHealthInfo>> = animeRepo.serverHealth
 
     val debugLogs: StateFlow<List<HttpLogEntry>> = HttpDebugLog.entries
     val sessionBytesUsed: StateFlow<Long> = HttpDebugLog.sessionBytesUsed
@@ -113,6 +129,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _cmdBarOpen = MutableStateFlow(false)
     val cmdBarOpen: StateFlow<Boolean> = _cmdBarOpen.asStateFlow()
 
+    private val _terminalOutput = MutableStateFlow<List<String>>(emptyList())
+    val terminalOutput: StateFlow<List<String>> = _terminalOutput.asStateFlow()
+
     private val _helpOutput = MutableStateFlow<List<String>?>(null)
     val helpOutput: StateFlow<List<String>?> = _helpOutput.asStateFlow()
 
@@ -120,18 +139,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val navEvents = _navEvents.asSharedFlow()
 
     init {
+        viewModelScope.launch { settingsRepo.migrateAdultPreferenceIfNeeded() }
         runBootSequence()
         refreshImageCacheStats()
     }
 
     private fun runBootSequence() {
-        // Non-blocking boot splash: probes run concurrently and Home never waits past ~1.1s
         viewModelScope.launch {
             _bootState.value = BootState(visible = true, progressSegments = 5)
             val pingJob = launch {
                 if (NetworkMonitor.status.value.isOnline) {
                     animeRepo.pingAllSources { partial ->
-                        val answered = partial.values.count { it != null }
+                        val answered = partial.values.count { it.status != SourceStatus.CHECKING }
                         _bootState.value = _bootState.value.copy(
                             progressSegments = (6 + answered * 4).coerceAtMost(18),
                             sourceStatus = partial
@@ -139,7 +158,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
-            withTimeoutOrNull(900L) { pingJob.join() }
+            withTimeoutOrNull(950L) { pingJob.join() }
             _bootState.value = _bootState.value.copy(
                 progressSegments = 20,
                 ready = true
@@ -160,9 +179,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 showToast("ERR NET // OFFLINE")
                 return@launch
             }
-            showToast("PINGING AL / MAL / KT…")
             val statusMap = animeRepo.pingAllSources()
-            val upList = statusMap.entries.filter { it.value }.joinToString(",") { it.key.shortCode }
+            val upList = statusMap.entries
+                .filter { it.value.status == SourceStatus.OK || it.value.status == SourceStatus.SLOW }
+                .joinToString(",") { it.key.shortCode }
             showToast(if (upList.isNotBlank()) "ONLINE: $upList" else "ERR // ALL SERVERS UNREACHABLE")
         }
     }
@@ -224,6 +244,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _helpOutput.value = null
     }
 
+    fun clearTerminalOutput() {
+        _terminalOutput.value = emptyList()
+    }
+
     fun addOrUpdateStatus(anime: Anime, status: LibraryStatus) {
         viewModelScope.launch {
             val prev = libraryRepo.addOrUpdateStatus(anime, status)
@@ -246,8 +270,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val (prev, updated) = libraryRepo.incrementEpisode(uid, delta)
             if (prev != null && updated != null && prev.episodesWatched != updated.episodesWatched) {
                 val title = updated.displayTitle(settings.value.titleLanguage)
+                val promoTag = if (prev.status == LibraryStatus.PLAN_TO_WATCH && updated.status == LibraryStatus.WATCHING) {
+                    " → WATCHING"
+                } else ""
                 showToast(
-                    message = "$title // EP ${updated.episodesWatched.toString().padStart(2, '0')}",
+                    message = "$title // EP ${updated.episodesWatched.toString().padStart(2, '0')}$promoTag",
                     undoLabel = "UNDO",
                     onUndo = {
                         viewModelScope.launch { libraryRepo.restoreSnapshot(prev) }
@@ -261,7 +288,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val existing = libraryRepo.getEntry(uid) ?: return@launch
             libraryRepo.upsertEntry(existing.copy(userScore = score.coerceIn(0, 10)), recordWatchEvent = false)
-            showToast("SCORE SET: $score / 10")
+            showToast(if (score > 0) "SCORE SET: $score / 10" else "SCORE CLEARED")
         }
     }
 
@@ -289,12 +316,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toggleFavoriteByUid(uid: String, title: String) {
+        viewModelScope.launch {
+            val nowFav = libraryRepo.toggleFavoriteByUid(uid)
+            showToast(if (nowFav) "FAVORITED: $title" else "UNFAVORITED: $title")
+        }
+    }
+
     fun navigateToDetail(source: AnimeSource, id: String) {
         _navEvents.tryEmit(AppNavigationEvent.OpenDetail(source, id))
     }
 
     fun navigateToFindWithGenre(genre: String) {
         _navEvents.tryEmit(AppNavigationEvent.OpenTab("find", genreFilter = genre))
+    }
+
+    fun navigateToFindWithStudio(studio: String) {
+        _navEvents.tryEmit(AppNavigationEvent.OpenTab("find", studioFilter = studio))
     }
 
     fun navigateToFindSeasonal() {
@@ -305,8 +343,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _navEvents.tryEmit(AppNavigationEvent.OpenTab("find"))
     }
 
+    fun navigateToList(status: LibraryStatus? = null) {
+        _navEvents.tryEmit(AppNavigationEvent.OpenTab("list", listStatus = status))
+    }
+
+    fun navigateToCalendar() {
+        _navEvents.tryEmit(AppNavigationEvent.OpenTab("cal"))
+    }
+
+    fun navigateToStats() {
+        _navEvents.tryEmit(AppNavigationEvent.OpenTab("sys"))
+    }
+
     fun setTheme(mode: AppThemeMode) = viewModelScope.launch { settingsRepo.updateTheme(mode) }
     fun setFont(font: AppFontOption) = viewModelScope.launch { settingsRepo.updateFont(font) }
+    fun setNameFont(font: NameFontOption) = viewModelScope.launch { settingsRepo.updateNameFont(font) }
     fun setFontSize(scale: FontSizeScale) = viewModelScope.launch { settingsRepo.updateFontSize(scale) }
     fun setTitleLang(lang: TitleLanguage) = viewModelScope.launch { settingsRepo.updateTitleLang(lang) }
     fun setPrimarySource(source: AnimeSource) = viewModelScope.launch {
@@ -321,6 +372,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setScanlines(enabled: Boolean) = viewModelScope.launch { settingsRepo.updateScanlines(enabled) }
     fun setHaptics(enabled: Boolean) = viewModelScope.launch { settingsRepo.updateHaptics(enabled) }
     fun setDefaultViewMode(mode: ViewMode) = viewModelScope.launch { settingsRepo.updateDefaultViewMode(mode) }
+    fun setFindGridColumns(cols: Int) = viewModelScope.launch { settingsRepo.updateFindGridColumns(cols) }
     fun setDataSaverMode(mode: DataSaverMode) = viewModelScope.launch {
         settingsRepo.updateDataSaverMode(mode)
         showToast("DATA SAVER → ${mode.label}")
@@ -337,6 +389,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         settingsRepo.updateTapToLoadImages(enabled)
     }
 
+    fun setUserName(name: String, markOnboarded: Boolean = true) = viewModelScope.launch {
+        settingsRepo.updateUserName(name, markOnboarded)
+    }
+    fun setAvatarPreset(preset: Int) = viewModelScope.launch { settingsRepo.updateAvatarPreset(preset) }
+    fun randomizeAvatarSeed() = viewModelScope.launch { settingsRepo.randomizeAvatarSeed() }
+    fun setGreetingEnabled(enabled: Boolean) = viewModelScope.launch { settingsRepo.updateGreetingEnabled(enabled) }
+    fun markProfileOnboarded() = viewModelScope.launch { settingsRepo.markProfileOnboarded() }
+
+    fun setHomeSections(sections: List<HomeSectionConfig>) = viewModelScope.launch {
+        settingsRepo.updateHomeSections(sections)
+    }
+
+    fun toggleHomeSectionCollapsed(id: HomeSectionId) = viewModelScope.launch {
+        val updated = settings.value.homeSections.map {
+            if (it.id == id) it.copy(collapsed = !it.collapsed) else it
+        }
+        settingsRepo.updateHomeSections(updated)
+    }
+
+    fun resetHomeLayout() = viewModelScope.launch {
+        settingsRepo.updateHomeSections(HomeSectionConfig.defaults())
+        showToast("HOME LAYOUT RESET")
+    }
+
     fun clearCache() = viewModelScope.launch {
         animeRepo.clearCache()
         showToast("API CACHE CLEARED")
@@ -351,20 +427,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         showToast("ALL LOCAL DATA RESET")
     }
 
+    private fun appendTerminalLine(vararg lines: String) {
+        _terminalOutput.value = (_terminalOutput.value + lines).takeLast(40)
+    }
+
     fun executeCommand(rawInput: String) {
         val cmd = rawInput.trim()
         if (cmd.isBlank()) return
+        viewModelScope.launch { settingsRepo.recordCommandHistory(cmd) }
+        appendTerminalLine("> $cmd")
+
         val lower = cmd.lowercase()
         val parts = lower.split(Regex("\\s+"), limit = 2)
         val verb = parts[0]
         val arg = parts.getOrNull(1)?.trim().orEmpty()
+        val rawArg = cmd.substringAfter(' ', "").trim()
 
         when (verb) {
             "search", "s", "find" -> {
-                val query = cmd.substringAfter(' ', "").trim()
-                if (query.isNotBlank()) {
-                    _navEvents.tryEmit(AppNavigationEvent.OpenTab("find", searchQuery = query))
+                if (rawArg.isNotBlank()) {
+                    appendTerminalLine("OK // SEARCH → $rawArg")
+                    _navEvents.tryEmit(AppNavigationEvent.OpenTab("find", searchQuery = rawArg))
                 } else {
+                    appendTerminalLine("OK // OPEN FIND")
                     _navEvents.tryEmit(AppNavigationEvent.OpenTab("find"))
                 }
                 _cmdBarOpen.value = false
@@ -378,9 +463,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (target != null) {
                     setPrimarySource(target)
+                    appendTerminalLine("OK // SRC → ${target.displayName}")
                     _cmdBarOpen.value = false
                 } else {
-                    showToast("ERR // UNKNOWN SOURCE: $arg")
+                    appendTerminalLine("ERR: UNKNOWN SOURCE '$arg' (al | mal | kt)")
                 }
             }
             "theme" -> {
@@ -388,27 +474,43 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     "paper" -> AppThemeMode.PAPER
                     "ink" -> AppThemeMode.INK
                     "blueprint" -> AppThemeMode.BLUEPRINT
+                    "phosphor" -> AppThemeMode.PHOSPHOR
+                    "amber" -> AppThemeMode.AMBER
+                    "slate" -> AppThemeMode.SLATE
+                    "sakura" -> AppThemeMode.SAKURA
+                    "concrete" -> AppThemeMode.CONCRETE
                     "system", "auto" -> AppThemeMode.SYSTEM
                     else -> null
                 }
                 if (mode != null) {
                     setTheme(mode)
+                    appendTerminalLine("OK // THEME → ${mode.label}")
                     showToast("THEME → ${mode.label}")
                     _cmdBarOpen.value = false
                 } else {
-                    showToast("ERR // UNKNOWN THEME: $arg")
+                    appendTerminalLine("ERR: UNKNOWN THEME '$arg'")
                 }
             }
             "font" -> {
                 val font = AppFontOption.entries.firstOrNull {
-                    it.displayName.lowercase().contains(arg)
+                    arg.isNotBlank() && it.displayName.lowercase().contains(arg)
                 }
                 if (font != null) {
                     setFont(font)
+                    appendTerminalLine("OK // FONT → ${font.displayName.uppercase()}")
                     showToast("FONT → ${font.displayName.uppercase()}")
                     _cmdBarOpen.value = false
                 } else {
-                    showToast("ERR // UNKNOWN FONT: $arg")
+                    appendTerminalLine("ERR: UNKNOWN FONT '$arg'")
+                }
+            }
+            "name" -> {
+                if (rawArg.isNotBlank()) {
+                    setUserName(rawArg, markOnboarded = true)
+                    appendTerminalLine("OK // OPERATOR → ${rawArg.take(16).uppercase()}")
+                    showToast("OPERATOR → ${rawArg.take(16).uppercase()}")
+                } else {
+                    appendTerminalLine("ERR: USAGE: name <your name>")
                 }
             }
             "list", "lst" -> {
@@ -420,10 +522,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     "plan", "ptw" -> LibraryStatus.PLAN_TO_WATCH
                     else -> null
                 }
+                appendTerminalLine("OK // LIST → ${st?.label ?: "ALL"}")
                 _navEvents.tryEmit(AppNavigationEvent.OpenTab("list", listStatus = st))
                 _cmdBarOpen.value = false
             }
             "random", "rand" -> {
+                appendTerminalLine("OK // FETCHING RANDOM ANIME...")
                 _cmdBarOpen.value = false
                 viewModelScope.launch {
                     showToast("FETCHING RANDOM ANIME…")
@@ -437,32 +541,32 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             "export" -> {
+                appendTerminalLine("OK // EXPORT LIBRARY")
                 _cmdBarOpen.value = false
                 _navEvents.tryEmit(AppNavigationEvent.TriggerExport)
             }
             "import" -> {
+                appendTerminalLine("OK // IMPORT LIBRARY")
                 _cmdBarOpen.value = false
                 _navEvents.tryEmit(AppNavigationEvent.TriggerImport)
             }
+            "clear" -> {
+                _terminalOutput.value = emptyList()
+            }
             "help", "?" -> {
-                _cmdBarOpen.value = false
-                _helpOutput.value = listOf(
-                    "ANI_LS // COMMAND REFERENCE",
-                    "────────────────────────────────────",
-                    "search <text>   :: Open Find with query",
-                    "src al|mal|kt   :: Switch primary source",
-                    "theme <mode>    :: paper | ink | blueprint",
-                    "font <name>     :: geist | jetbrains | space...",
-                    "list <status>   :: watching|completed|hold|dropped|plan",
-                    "random          :: Open random popular anime",
-                    "export          :: Export library JSON",
-                    "import          :: Import library JSON",
-                    "help            :: Show this reference"
+                appendTerminalLine(
+                    "ANI_LS // COMMANDS:",
+                    "  search <text>       :: Search catalog",
+                    "  src al|mal|kt       :: Switch API source",
+                    "  theme <name>        :: paper|ink|blueprint|phosphor|amber|slate|sakura|concrete|system",
+                    "  font <name>         :: geist|jetbrains|fragment|ibm|space|martian|silkscreen",
+                    "  name <text>         :: Set operator name",
+                    "  list <status>       :: watching|completed|hold|dropped|plan",
+                    "  random|export|import|clear"
                 )
             }
             else -> {
-                _navEvents.tryEmit(AppNavigationEvent.OpenTab("find", searchQuery = cmd))
-                _cmdBarOpen.value = false
+                appendTerminalLine("ERR: UNKNOWN COMMAND, TYPE help")
             }
         }
     }

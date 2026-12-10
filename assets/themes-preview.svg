@@ -1,85 +1,227 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 210" fill="none">
-  <!-- PAPER CARD -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 390" fill="none">
+  <!-- Row 1: PAPER, INK, BLUEPRINT, PHOSPHOR -->
+  <!-- 01 // PAPER -->
   <g transform="translate(0, 0)">
-    <rect x="0" y="0" width="280" height="210" rx="3" fill="#D8D3C4" stroke="#1A1A17" stroke-opacity="0.3"/>
-    <rect x="14" y="14" width="252" height="182" rx="2" fill="#E4E0D3" stroke="#1A1A17" stroke-opacity="0.28"/>
-    <rect x="14" y="14" width="252" height="26" fill="#CBC6B6"/>
-    <text x="24" y="31" fill="#1A1A17" font-family="ui-monospace, monospace" font-size="10" font-weight="700" letter-spacing="1.5">THEME 01 // PAPER</text>
-    <text x="24" y="64" fill="#1A1A17" font-family="ui-monospace, monospace" font-size="22" font-weight="700">TUESDAY</text>
-    <text x="24" y="82" fill="#5E5B50" font-family="ui-monospace, monospace" font-size="10">09.12.26 17:13 · WARM BEIGE</text>
-    <line x1="24" y1="94" x2="254" y2="94" stroke="#1A1A17" stroke-opacity="0.28" stroke-dasharray="2 5"/>
-    <text x="24" y="114" fill="#1A1A17" font-family="ui-monospace, monospace" font-size="11">FRIEREN :: EP 18/28</text>
-    <g transform="translate(24, 124)">
-      <rect x="0" y="0" width="16" height="10" fill="#1A1A17"/>
-      <rect x="19" y="0" width="16" height="10" fill="#1A1A17"/>
-      <rect x="38" y="0" width="16" height="10" fill="#1A1A17"/>
-      <rect x="57" y="0" width="16" height="10" fill="#1A1A17"/>
-      <rect x="76" y="0" width="16" height="10" fill="#1A1A17"/>
-      <rect x="95" y="0" width="16" height="10" fill="#1A1A17"/>
-      <rect x="114" y="0" width="16" height="10" fill="#D2461C"/>
-      <rect x="133" y="0" width="16" height="10" fill="#1A1A17" fill-opacity="0.2"/>
-      <rect x="152" y="0" width="16" height="10" fill="#1A1A17" fill-opacity="0.2"/>
-      <rect x="171" y="0" width="16" height="10" fill="#1A1A17" fill-opacity="0.2"/>
+    <rect x="0" y="0" width="218" height="184" rx="3" fill="#D8D3C4" stroke="#1A1A17" stroke-opacity="0.32"/>
+    <rect x="10" y="10" width="198" height="164" rx="2" fill="#E4E0D3" stroke="#1A1A17" stroke-opacity="0.28"/>
+    <rect x="10" y="10" width="198" height="24" fill="#CBC6B6"/>
+    <text x="18" y="25" fill="#1A1A17" font-family="ui-monospace, monospace" font-size="9.5" font-weight="700" letter-spacing="1.2">01 // PAPER</text>
+    <text x="18" y="54" fill="#1A1A17" font-family="ui-monospace, monospace" font-size="16" font-weight="700">HEY, OPERATOR_</text>
+    <text x="18" y="70" fill="#535045" font-family="ui-monospace, monospace" font-size="9">WARM BEIGE · VERMILION</text>
+    <line x1="18" y1="80" x2="200" y2="80" stroke="#1A1A17" stroke-opacity="0.28" stroke-dasharray="2 4"/>
+    <text x="18" y="98" fill="#1A1A17" font-family="ui-monospace, monospace" font-size="10">FRIEREN :: EP 18/28</text>
+    <g transform="translate(18, 107)">
+      <rect x="0" y="0" width="13" height="8" fill="#1A1A17"/>
+      <rect x="16" y="0" width="13" height="8" fill="#1A1A17"/>
+      <rect x="32" y="0" width="13" height="8" fill="#1A1A17"/>
+      <rect x="48" y="0" width="13" height="8" fill="#1A1A17"/>
+      <rect x="64" y="0" width="13" height="8" fill="#1A1A17"/>
+      <rect x="80" y="0" width="13" height="8" fill="#1A1A17"/>
+      <rect x="96" y="0" width="13" height="8" fill="#C63D14"/>
+      <rect x="112" y="0" width="13" height="8" fill="#1A1A17" fill-opacity="0.2"/>
+      <rect x="128" y="0" width="13" height="8" fill="#1A1A17" fill-opacity="0.2"/>
+      <rect x="144" y="0" width="13" height="8" fill="#1A1A17" fill-opacity="0.2"/>
     </g>
-    <rect x="24" y="152" width="110" height="28" rx="2" fill="#D2461C"/>
-    <text x="79" y="170" text-anchor="middle" fill="#F6F5F1" font-family="ui-monospace, monospace" font-size="10">[ +1 EP ]</text>
-    <rect x="142" y="152" width="112" height="28" rx="2" fill="#E4E0D3" stroke="#1A1A17"/>
-    <text x="198" y="170" text-anchor="middle" fill="#1A1A17" font-family="ui-monospace, monospace" font-size="10">[ #D2461C ]</text>
+    <rect x="18" y="132" width="88" height="28" rx="2" fill="#C63D14"/>
+    <text x="62" y="150" text-anchor="middle" fill="#FFFFFF" font-family="ui-monospace, monospace" font-size="9.5">[ +1 EP ]</text>
+    <rect x="112" y="132" width="88" height="28" rx="2" fill="#1A1A17"/>
+    <text x="156" y="150" text-anchor="middle" fill="#D8D3C4" font-family="ui-monospace, monospace" font-size="9.5">ACTIVE</text>
   </g>
 
-  <!-- INK CARD -->
-  <g transform="translate(300, 0)">
-    <rect x="0" y="0" width="280" height="210" rx="3" fill="#0C0C0B" stroke="#E7E4DA" stroke-opacity="0.2"/>
-    <rect x="14" y="14" width="252" height="182" rx="2" fill="#151513" stroke="#E7E4DA" stroke-opacity="0.18"/>
-    <rect x="14" y="14" width="252" height="26" fill="#1E1E1B"/>
-    <text x="24" y="31" fill="#E7E4DA" font-family="ui-monospace, monospace" font-size="10" font-weight="700" letter-spacing="1.5">THEME 02 // INK</text>
-    <text x="24" y="64" fill="#E7E4DA" font-family="ui-monospace, monospace" font-size="22" font-weight="700">TUESDAY</text>
-    <text x="24" y="82" fill="#8A877C" font-family="ui-monospace, monospace" font-size="10">09.12.26 17:13 · DEEP INK</text>
-    <line x1="24" y1="94" x2="254" y2="94" stroke="#E7E4DA" stroke-opacity="0.18" stroke-dasharray="2 5"/>
-    <text x="24" y="114" fill="#E7E4DA" font-family="ui-monospace, monospace" font-size="11">DANDADAN :: EP 10/12</text>
-    <g transform="translate(24, 124)">
-      <rect x="0" y="0" width="16" height="10" fill="#E7E4DA"/>
-      <rect x="19" y="0" width="16" height="10" fill="#E7E4DA"/>
-      <rect x="38" y="0" width="16" height="10" fill="#E7E4DA"/>
-      <rect x="57" y="0" width="16" height="10" fill="#E7E4DA"/>
-      <rect x="76" y="0" width="16" height="10" fill="#E7E4DA"/>
-      <rect x="95" y="0" width="16" height="10" fill="#E7E4DA"/>
-      <rect x="114" y="0" width="16" height="10" fill="#E7E4DA"/>
-      <rect x="133" y="0" width="16" height="10" fill="#E8D9A8"/>
-      <rect x="152" y="0" width="16" height="10" fill="#E7E4DA" fill-opacity="0.18"/>
-      <rect x="171" y="0" width="16" height="10" fill="#E7E4DA" fill-opacity="0.18"/>
+  <!-- 02 // INK -->
+  <g transform="translate(234, 0)">
+    <rect x="0" y="0" width="218" height="184" rx="3" fill="#0C0C0B" stroke="#E7E4DA" stroke-opacity="0.22"/>
+    <rect x="10" y="10" width="198" height="164" rx="2" fill="#151513" stroke="#E7E4DA" stroke-opacity="0.18"/>
+    <rect x="10" y="10" width="198" height="24" fill="#1E1E1B"/>
+    <text x="18" y="25" fill="#E7E4DA" font-family="ui-monospace, monospace" font-size="9.5" font-weight="700" letter-spacing="1.2">02 // INK</text>
+    <text x="18" y="54" fill="#E7E4DA" font-family="ui-monospace, monospace" font-size="16" font-weight="700">HEY, OPERATOR_</text>
+    <text x="18" y="70" fill="#959287" font-family="ui-monospace, monospace" font-size="9">DEEP INK · BONE AMBER</text>
+    <line x1="18" y1="80" x2="200" y2="80" stroke="#E7E4DA" stroke-opacity="0.18" stroke-dasharray="2 4"/>
+    <text x="18" y="98" fill="#E7E4DA" font-family="ui-monospace, monospace" font-size="10">DANDADAN :: EP 10/12</text>
+    <g transform="translate(18, 107)">
+      <rect x="0" y="0" width="13" height="8" fill="#E7E4DA"/>
+      <rect x="16" y="0" width="13" height="8" fill="#E7E4DA"/>
+      <rect x="32" y="0" width="13" height="8" fill="#E7E4DA"/>
+      <rect x="48" y="0" width="13" height="8" fill="#E7E4DA"/>
+      <rect x="64" y="0" width="13" height="8" fill="#E7E4DA"/>
+      <rect x="80" y="0" width="13" height="8" fill="#E7E4DA"/>
+      <rect x="96" y="0" width="13" height="8" fill="#E7E4DA"/>
+      <rect x="112" y="0" width="13" height="8" fill="#E8D9A8"/>
+      <rect x="128" y="0" width="13" height="8" fill="#E7E4DA" fill-opacity="0.18"/>
+      <rect x="144" y="0" width="13" height="8" fill="#E7E4DA" fill-opacity="0.18"/>
     </g>
-    <rect x="24" y="152" width="110" height="28" rx="2" fill="#E8D9A8"/>
-    <text x="79" y="170" text-anchor="middle" fill="#0C0C0B" font-family="ui-monospace, monospace" font-size="10">[ +1 EP ]</text>
-    <rect x="142" y="152" width="112" height="28" rx="2" fill="#151513" stroke="#E7E4DA"/>
-    <text x="198" y="170" text-anchor="middle" fill="#E7E4DA" font-family="ui-monospace, monospace" font-size="10">[ #E8D9A8 ]</text>
+    <rect x="18" y="132" width="88" height="28" rx="2" fill="#E8D9A8"/>
+    <text x="62" y="150" text-anchor="middle" fill="#0C0C0B" font-family="ui-monospace, monospace" font-size="9.5">[ +1 EP ]</text>
+    <rect x="112" y="132" width="88" height="28" rx="2" fill="#E7E4DA"/>
+    <text x="156" y="150" text-anchor="middle" fill="#0C0C0B" font-family="ui-monospace, monospace" font-size="9.5">ACTIVE</text>
   </g>
 
-  <!-- BLUEPRINT CARD -->
-  <g transform="translate(600, 0)">
-    <rect x="0" y="0" width="280" height="210" rx="3" fill="#ECEBE6" stroke="#1B1F4B" stroke-opacity="0.3"/>
-    <rect x="14" y="14" width="252" height="182" rx="2" fill="#F6F5F1" stroke="#1B1F4B" stroke-opacity="0.3"/>
-    <rect x="14" y="14" width="252" height="26" fill="#DEDDD6"/>
-    <text x="24" y="31" fill="#1B1F4B" font-family="ui-monospace, monospace" font-size="10" font-weight="700" letter-spacing="1.5">THEME 03 // BLUEPRINT</text>
-    <text x="24" y="64" fill="#1B1F4B" font-family="ui-monospace, monospace" font-size="22" font-weight="700">TUESDAY</text>
-    <text x="24" y="82" fill="#5A5F8A" font-family="ui-monospace, monospace" font-size="10">09.12.26 17:13 · NAVY INK</text>
-    <line x1="24" y1="94" x2="254" y2="94" stroke="#1B1F4B" stroke-opacity="0.3" stroke-dasharray="2 5"/>
-    <text x="24" y="114" fill="#1B1F4B" font-family="ui-monospace, monospace" font-size="11">STEINS;GATE :: EP 24/24</text>
-    <g transform="translate(24, 124)">
-      <rect x="0" y="0" width="16" height="10" fill="#1B1F4B"/>
-      <rect x="19" y="0" width="16" height="10" fill="#1B1F4B"/>
-      <rect x="38" y="0" width="16" height="10" fill="#1B1F4B"/>
-      <rect x="57" y="0" width="16" height="10" fill="#1B1F4B"/>
-      <rect x="76" y="0" width="16" height="10" fill="#1B1F4B"/>
-      <rect x="95" y="0" width="16" height="10" fill="#1B1F4B"/>
-      <rect x="114" y="0" width="16" height="10" fill="#1B1F4B"/>
-      <rect x="133" y="0" width="16" height="10" fill="#1B1F4B"/>
-      <rect x="152" y="0" width="16" height="10" fill="#1B1F4B"/>
-      <rect x="171" y="0" width="16" height="10" fill="#D2461C"/>
+  <!-- 03 // BLUEPRINT -->
+  <g transform="translate(468, 0)">
+    <rect x="0" y="0" width="218" height="184" rx="3" fill="#ECEBE6" stroke="#1B1F4B" stroke-opacity="0.32"/>
+    <rect x="10" y="10" width="198" height="164" rx="2" fill="#F6F5F1" stroke="#1B1F4B" stroke-opacity="0.3"/>
+    <rect x="10" y="10" width="198" height="24" fill="#DEDDD6"/>
+    <text x="18" y="25" fill="#1B1F4B" font-family="ui-monospace, monospace" font-size="9.5" font-weight="700" letter-spacing="1.2">03 // BLUEPRINT</text>
+    <text x="18" y="54" fill="#1B1F4B" font-family="ui-monospace, monospace" font-size="16" font-weight="700">HEY, OPERATOR_</text>
+    <text x="18" y="70" fill="#535882" font-family="ui-monospace, monospace" font-size="9">IVORY · ARCHITECT NAVY</text>
+    <line x1="18" y1="80" x2="200" y2="80" stroke="#1B1F4B" stroke-opacity="0.3" stroke-dasharray="2 4"/>
+    <text x="18" y="98" fill="#1B1F4B" font-family="ui-monospace, monospace" font-size="10">STEINS;GATE :: EP 24/24</text>
+    <g transform="translate(18, 107)">
+      <rect x="0" y="0" width="13" height="8" fill="#1B1F4B"/>
+      <rect x="16" y="0" width="13" height="8" fill="#1B1F4B"/>
+      <rect x="32" y="0" width="13" height="8" fill="#1B1F4B"/>
+      <rect x="48" y="0" width="13" height="8" fill="#1B1F4B"/>
+      <rect x="64" y="0" width="13" height="8" fill="#1B1F4B"/>
+      <rect x="80" y="0" width="13" height="8" fill="#1B1F4B"/>
+      <rect x="96" y="0" width="13" height="8" fill="#1B1F4B"/>
+      <rect x="112" y="0" width="13" height="8" fill="#1B1F4B"/>
+      <rect x="128" y="0" width="13" height="8" fill="#1B1F4B"/>
+      <rect x="144" y="0" width="13" height="8" fill="#A93412"/>
     </g>
-    <rect x="24" y="152" width="110" height="28" rx="2" fill="#1B1F4B"/>
-    <text x="79" y="170" text-anchor="middle" fill="#F6F5F1" font-family="ui-monospace, monospace" font-size="10">[ DONE ]</text>
-    <rect x="142" y="152" width="112" height="28" rx="2" fill="#F6F5F1" stroke="#1B1F4B"/>
-    <text x="198" y="170" text-anchor="middle" fill="#1B1F4B" font-family="ui-monospace, monospace" font-size="10">[ #1B1F4B ]</text>
+    <rect x="18" y="132" width="88" height="28" rx="2" fill="#1B1F4B"/>
+    <text x="62" y="150" text-anchor="middle" fill="#F6F5F1" font-family="ui-monospace, monospace" font-size="9.5">[ DONE ]</text>
+    <rect x="112" y="132" width="88" height="28" rx="2" fill="#1B1F4B"/>
+    <text x="156" y="150" text-anchor="middle" fill="#ECEBE6" font-family="ui-monospace, monospace" font-size="9.5">ACTIVE</text>
+  </g>
+
+  <!-- 04 // PHOSPHOR -->
+  <g transform="translate(702, 0)">
+    <rect x="0" y="0" width="218" height="184" rx="3" fill="#0B100D" stroke="#D5E3D3" stroke-opacity="0.22"/>
+    <rect x="10" y="10" width="198" height="164" rx="2" fill="#121A15" stroke="#D5E3D3" stroke-opacity="0.18"/>
+    <rect x="10" y="10" width="198" height="24" fill="#1A241D"/>
+    <text x="18" y="25" fill="#D5E3D3" font-family="ui-monospace, monospace" font-size="9.5" font-weight="700" letter-spacing="1.2">04 // PHOSPHOR</text>
+    <text x="18" y="54" fill="#D5E3D3" font-family="ui-monospace, monospace" font-size="16" font-weight="700">HEY, OPERATOR_</text>
+    <text x="18" y="70" fill="#869C8B" font-family="ui-monospace, monospace" font-size="9">CRT SAGE · TERMINAL</text>
+    <line x1="18" y1="80" x2="200" y2="80" stroke="#D5E3D3" stroke-opacity="0.18" stroke-dasharray="2 4"/>
+    <text x="18" y="98" fill="#D5E3D3" font-family="ui-monospace, monospace" font-size="10">LAIN :: EP 07/13</text>
+    <g transform="translate(18, 107)">
+      <rect x="0" y="0" width="13" height="8" fill="#D5E3D3"/>
+      <rect x="16" y="0" width="13" height="8" fill="#D5E3D3"/>
+      <rect x="32" y="0" width="13" height="8" fill="#D5E3D3"/>
+      <rect x="48" y="0" width="13" height="8" fill="#D5E3D3"/>
+      <rect x="64" y="0" width="13" height="8" fill="#D5E3D3"/>
+      <rect x="80" y="0" width="13" height="8" fill="#6FAF7E"/>
+      <rect x="96" y="0" width="13" height="8" fill="#D5E3D3" fill-opacity="0.18"/>
+      <rect x="112" y="0" width="13" height="8" fill="#D5E3D3" fill-opacity="0.18"/>
+      <rect x="128" y="0" width="13" height="8" fill="#D5E3D3" fill-opacity="0.18"/>
+      <rect x="144" y="0" width="13" height="8" fill="#D5E3D3" fill-opacity="0.18"/>
+    </g>
+    <rect x="18" y="132" width="88" height="28" rx="2" fill="#6FAF7E"/>
+    <text x="62" y="150" text-anchor="middle" fill="#0B100D" font-family="ui-monospace, monospace" font-size="9.5">[ +1 EP ]</text>
+    <rect x="112" y="132" width="88" height="28" rx="2" fill="#D5E3D3"/>
+    <text x="156" y="150" text-anchor="middle" fill="#0B100D" font-family="ui-monospace, monospace" font-size="9.5">ACTIVE</text>
+  </g>
+
+  <!-- Row 2: AMBER, SLATE, SAKURA, CONCRETE -->
+  <!-- 05 // AMBER -->
+  <g transform="translate(0, 202)">
+    <rect x="0" y="0" width="218" height="184" rx="3" fill="#100D08" stroke="#E8DCC0" stroke-opacity="0.22"/>
+    <rect x="10" y="10" width="198" height="164" rx="2" fill="#19150D" stroke="#E8DCC0" stroke-opacity="0.18"/>
+    <rect x="10" y="10" width="198" height="24" fill="#241E13"/>
+    <text x="18" y="25" fill="#E8DCC0" font-family="ui-monospace, monospace" font-size="9.5" font-weight="700" letter-spacing="1.2">05 // AMBER</text>
+    <text x="18" y="54" fill="#E8DCC0" font-family="ui-monospace, monospace" font-size="16" font-weight="700">HEY, OPERATOR_</text>
+    <text x="18" y="70" fill="#A09376" font-family="ui-monospace, monospace" font-size="9">WARM PHOSPHOR · HONEY</text>
+    <line x1="18" y1="80" x2="200" y2="80" stroke="#E8DCC0" stroke-opacity="0.18" stroke-dasharray="2 4"/>
+    <text x="18" y="98" fill="#E8DCC0" font-family="ui-monospace, monospace" font-size="10">BEBOP :: EP 21/26</text>
+    <g transform="translate(18, 107)">
+      <rect x="0" y="0" width="13" height="8" fill="#E8DCC0"/>
+      <rect x="16" y="0" width="13" height="8" fill="#E8DCC0"/>
+      <rect x="32" y="0" width="13" height="8" fill="#E8DCC0"/>
+      <rect x="48" y="0" width="13" height="8" fill="#E8DCC0"/>
+      <rect x="64" y="0" width="13" height="8" fill="#E8DCC0"/>
+      <rect x="80" y="0" width="13" height="8" fill="#E8DCC0"/>
+      <rect x="96" y="0" width="13" height="8" fill="#E8DCC0"/>
+      <rect x="112" y="0" width="13" height="8" fill="#D9A441"/>
+      <rect x="128" y="0" width="13" height="8" fill="#E8DCC0" fill-opacity="0.18"/>
+      <rect x="144" y="0" width="13" height="8" fill="#E8DCC0" fill-opacity="0.18"/>
+    </g>
+    <rect x="18" y="132" width="88" height="28" rx="2" fill="#D9A441"/>
+    <text x="62" y="150" text-anchor="middle" fill="#100D08" font-family="ui-monospace, monospace" font-size="9.5">[ +1 EP ]</text>
+    <rect x="112" y="132" width="88" height="28" rx="2" fill="#E8DCC0"/>
+    <text x="156" y="150" text-anchor="middle" fill="#100D08" font-family="ui-monospace, monospace" font-size="9.5">ACTIVE</text>
+  </g>
+
+  <!-- 06 // SLATE -->
+  <g transform="translate(234, 202)">
+    <rect x="0" y="0" width="218" height="184" rx="3" fill="#0E1116" stroke="#D8DEE6" stroke-opacity="0.22"/>
+    <rect x="10" y="10" width="198" height="164" rx="2" fill="#151A21" stroke="#D8DEE6" stroke-opacity="0.18"/>
+    <rect x="10" y="10" width="198" height="24" fill="#1D232C"/>
+    <text x="18" y="25" fill="#D8DEE6" font-family="ui-monospace, monospace" font-size="9.5" font-weight="700" letter-spacing="1.2">06 // SLATE</text>
+    <text x="18" y="54" fill="#D8DEE6" font-family="ui-monospace, monospace" font-size="16" font-weight="700">HEY, OPERATOR_</text>
+    <text x="18" y="70" fill="#8893A0" font-family="ui-monospace, monospace" font-size="9">COOL GRAPHITE · STEEL</text>
+    <line x1="18" y1="80" x2="200" y2="80" stroke="#D8DEE6" stroke-opacity="0.18" stroke-dasharray="2 4"/>
+    <text x="18" y="98" fill="#D8DEE6" font-family="ui-monospace, monospace" font-size="10">PSYCHO-PASS :: EP 15/22</text>
+    <g transform="translate(18, 107)">
+      <rect x="0" y="0" width="13" height="8" fill="#D8DEE6"/>
+      <rect x="16" y="0" width="13" height="8" fill="#D8DEE6"/>
+      <rect x="32" y="0" width="13" height="8" fill="#D8DEE6"/>
+      <rect x="48" y="0" width="13" height="8" fill="#D8DEE6"/>
+      <rect x="64" y="0" width="13" height="8" fill="#D8DEE6"/>
+      <rect x="80" y="0" width="13" height="8" fill="#D8DEE6"/>
+      <rect x="96" y="0" width="13" height="8" fill="#7FA6D6"/>
+      <rect x="112" y="0" width="13" height="8" fill="#D8DEE6" fill-opacity="0.18"/>
+      <rect x="128" y="0" width="13" height="8" fill="#D8DEE6" fill-opacity="0.18"/>
+      <rect x="144" y="0" width="13" height="8" fill="#D8DEE6" fill-opacity="0.18"/>
+    </g>
+    <rect x="18" y="132" width="88" height="28" rx="2" fill="#7FA6D6"/>
+    <text x="62" y="150" text-anchor="middle" fill="#0E1116" font-family="ui-monospace, monospace" font-size="9.5">[ +1 EP ]</text>
+    <rect x="112" y="132" width="88" height="28" rx="2" fill="#D8DEE6"/>
+    <text x="156" y="150" text-anchor="middle" fill="#0E1116" font-family="ui-monospace, monospace" font-size="9.5">ACTIVE</text>
+  </g>
+
+  <!-- 07 // SAKURA -->
+  <g transform="translate(468, 202)">
+    <rect x="0" y="0" width="218" height="184" rx="3" fill="#E9DDD6" stroke="#2A1D1F" stroke-opacity="0.32"/>
+    <rect x="10" y="10" width="198" height="164" rx="2" fill="#F2E9E3" stroke="#2A1D1F" stroke-opacity="0.28"/>
+    <rect x="10" y="10" width="198" height="24" fill="#DCCDC5"/>
+    <text x="18" y="25" fill="#2A1D1F" font-family="ui-monospace, monospace" font-size="9.5" font-weight="700" letter-spacing="1.2">07 // SAKURA</text>
+    <text x="18" y="54" fill="#2A1D1F" font-family="ui-monospace, monospace" font-size="16" font-weight="700">HEY, OPERATOR_</text>
+    <text x="18" y="70" fill="#665654" font-family="ui-monospace, monospace" font-size="9">BLUSH PAPER · CRIMSON</text>
+    <line x1="18" y1="80" x2="200" y2="80" stroke="#2A1D1F" stroke-opacity="0.28" stroke-dasharray="2 4"/>
+    <text x="18" y="98" fill="#2A1D1F" font-family="ui-monospace, monospace" font-size="10">MARCH LION :: EP 12/22</text>
+    <g transform="translate(18, 107)">
+      <rect x="0" y="0" width="13" height="8" fill="#2A1D1F"/>
+      <rect x="16" y="0" width="13" height="8" fill="#2A1D1F"/>
+      <rect x="32" y="0" width="13" height="8" fill="#2A1D1F"/>
+      <rect x="48" y="0" width="13" height="8" fill="#2A1D1F"/>
+      <rect x="64" y="0" width="13" height="8" fill="#2A1D1F"/>
+      <rect x="80" y="0" width="13" height="8" fill="#B5384F"/>
+      <rect x="96" y="0" width="13" height="8" fill="#2A1D1F" fill-opacity="0.2"/>
+      <rect x="112" y="0" width="13" height="8" fill="#2A1D1F" fill-opacity="0.2"/>
+      <rect x="128" y="0" width="13" height="8" fill="#2A1D1F" fill-opacity="0.2"/>
+      <rect x="144" y="0" width="13" height="8" fill="#2A1D1F" fill-opacity="0.2"/>
+    </g>
+    <rect x="18" y="132" width="88" height="28" rx="2" fill="#B5384F"/>
+    <text x="62" y="150" text-anchor="middle" fill="#F9F3F0" font-family="ui-monospace, monospace" font-size="9.5">[ +1 EP ]</text>
+    <rect x="112" y="132" width="88" height="28" rx="2" fill="#2A1D1F"/>
+    <text x="156" y="150" text-anchor="middle" fill="#E9DDD6" font-family="ui-monospace, monospace" font-size="9.5">ACTIVE</text>
+  </g>
+
+  <!-- 08 // CONCRETE -->
+  <g transform="translate(702, 202)">
+    <rect x="0" y="0" width="218" height="184" rx="3" fill="#CFCFCB" stroke="#111111" stroke-opacity="0.32"/>
+    <rect x="10" y="10" width="198" height="164" rx="2" fill="#DCDCD8" stroke="#111111" stroke-opacity="0.28"/>
+    <rect x="10" y="10" width="198" height="24" fill="#BDBDB8"/>
+    <text x="18" y="25" fill="#111111" font-family="ui-monospace, monospace" font-size="9.5" font-weight="700" letter-spacing="1.2">08 // CONCRETE</text>
+    <text x="18" y="54" fill="#111111" font-family="ui-monospace, monospace" font-size="16" font-weight="700">HEY, OPERATOR_</text>
+    <text x="18" y="70" fill="#4F4F4A" font-family="ui-monospace, monospace" font-size="9">INDUSTRIAL GRAY · BRICK</text>
+    <line x1="18" y1="80" x2="200" y2="80" stroke="#111111" stroke-opacity="0.28" stroke-dasharray="2 4"/>
+    <text x="18" y="98" fill="#111111" font-family="ui-monospace, monospace" font-size="10">AKIRA :: MOVIE 01/01</text>
+    <g transform="translate(18, 107)">
+      <rect x="0" y="0" width="13" height="8" fill="#111111"/>
+      <rect x="16" y="0" width="13" height="8" fill="#111111"/>
+      <rect x="32" y="0" width="13" height="8" fill="#111111"/>
+      <rect x="48" y="0" width="13" height="8" fill="#111111"/>
+      <rect x="64" y="0" width="13" height="8" fill="#111111"/>
+      <rect x="80" y="0" width="13" height="8" fill="#111111"/>
+      <rect x="96" y="0" width="13" height="8" fill="#111111"/>
+      <rect x="112" y="0" width="13" height="8" fill="#111111"/>
+      <rect x="128" y="0" width="13" height="8" fill="#111111"/>
+      <rect x="144" y="0" width="13" height="8" fill="#A9301F"/>
+    </g>
+    <rect x="18" y="132" width="88" height="28" rx="2" fill="#A9301F"/>
+    <text x="62" y="150" text-anchor="middle" fill="#F6F6F3" font-family="ui-monospace, monospace" font-size="9.5">[ DONE ]</text>
+    <rect x="112" y="132" width="88" height="28" rx="2" fill="#111111"/>
+    <text x="156" y="150" text-anchor="middle" fill="#CFCFCB" font-family="ui-monospace, monospace" font-size="9.5">ACTIVE</text>
   </g>
 </svg>

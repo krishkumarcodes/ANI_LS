@@ -3,7 +3,6 @@ package com.example.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -25,7 +24,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,11 +41,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -64,6 +62,8 @@ fun TuiPanel(
     modifier: Modifier = Modifier,
     collapsible: Boolean = false,
     initiallyExpanded: Boolean = true,
+    expanded: Boolean? = null,
+    onExpandedChange: ((Boolean) -> Unit)? = null,
     trailingHeader: (@Composable () -> Unit)? = null,
     heroBrackets: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(12.dp),
@@ -71,7 +71,8 @@ fun TuiPanel(
 ) {
     val colors = TuiTheme.colors
     val type = TuiTheme.type
-    var expanded by remember { mutableStateOf(initiallyExpanded) }
+    var internalExpanded by remember { mutableStateOf(initiallyExpanded) }
+    val isExpanded = expanded ?: internalExpanded
 
     Column(
         modifier = modifier
@@ -86,10 +87,14 @@ fun TuiPanel(
                 .background(colors.surface2.copy(alpha = 0.55f))
                 .then(
                     if (collapsible) {
-                        Modifier.clickable { expanded = !expanded }
+                        Modifier.clickable {
+                            val next = !isExpanded
+                            if (onExpandedChange != null) onExpandedChange(next)
+                            else internalExpanded = next
+                        }
                     } else Modifier
                 )
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -99,9 +104,9 @@ fun TuiPanel(
             ) {
                 if (collapsible) {
                     Text(
-                        text = if (expanded) "▾ " else "▸ ",
+                        text = if (isExpanded) "▾ " else "▸ ",
                         style = type.microLabel,
-                        color = colors.accent
+                        color = colors.accentText
                     )
                 }
                 Text(
@@ -118,7 +123,7 @@ fun TuiPanel(
         TuiDottedDivider()
 
         AnimatedVisibility(
-            visible = !collapsible || expanded,
+            visible = !collapsible || isExpanded,
             enter = androidx.compose.animation.expandVertically(tween(140)),
             exit = androidx.compose.animation.shrinkVertically(tween(120))
         ) {
@@ -135,7 +140,8 @@ fun TuiPanel(
 @Composable
 fun TuiKVTable(
     rows: List<Pair<String, String>>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRowClick: ((String, String) -> Unit)? = null
 ) {
     val colors = TuiTheme.colors
     val type = TuiTheme.type
@@ -145,7 +151,13 @@ fun TuiKVTable(
     ) {
         rows.forEach { (k, v) ->
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (onRowClick != null) Modifier.clickable { onRowClick(k, v) }
+                        else Modifier
+                    )
+                    .padding(vertical = 1.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -164,7 +176,7 @@ fun TuiKVTable(
                 Text(
                     text = v.ifBlank { "—" },
                     style = type.bodyCompact,
-                    color = colors.ink,
+                    color = if (onRowClick != null) colors.accentText else colors.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -224,6 +236,8 @@ fun TuiBtn(
     enabled: Boolean = true,
     loading: Boolean = false,
     bracketed: Boolean = true,
+    minHeight: Dp = 44.dp,
+    leadingIcon: (@Composable (Color) -> Unit)? = null,
     contentDescription: String? = null
 ) {
     val colors = TuiTheme.colors
@@ -245,7 +259,6 @@ fun TuiBtn(
         TuiBtnVariant.OUTLINE -> colors.ink
         TuiBtnVariant.GHOST -> colors.ink
     }
-    // Instant invert when pressed
     val bg = if (pressed && enabled && !loading) baseFg else baseBg
     val fg = if (pressed && enabled && !loading) baseBg else baseFg
     val borderColor = when {
@@ -273,7 +286,7 @@ fun TuiBtn(
 
     Surface(
         modifier = modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
+            .defaultMinSize(minWidth = 44.dp, minHeight = minHeight)
             .alpha(if (enabled) 1f else 0.5f)
             .semantics {
                 if (contentDescription != null) {
@@ -295,10 +308,15 @@ fun TuiBtn(
         shape = RoundedCornerShape(2.dp),
         border = if (variant != TuiBtnVariant.GHOST) BorderStroke(1.dp, borderColor) else null
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
+            if (leadingIcon != null) {
+                leadingIcon(fg)
+                Spacer(Modifier.width(5.dp))
+            }
             Text(
                 text = displayText,
                 style = type.microLabel,
@@ -310,31 +328,67 @@ fun TuiBtn(
     }
 }
 
+enum class TriFilterState {
+    NEUTRAL,
+    INCLUDED,
+    EXCLUDED
+}
+
 @Composable
 fun TuiChip(
     label: String,
     selected: Boolean = false,
     onClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    triState: TriFilterState? = null,
+    minHeight: Dp = 36.dp
 ) {
     val colors = TuiTheme.colors
     val type = TuiTheme.type
-    val bg = if (selected) colors.ink else colors.surface
-    val fg = if (selected) colors.bg else colors.ink
+    val hapticsEnabled = TuiTheme.settings.hapticsEnabled
+    val haptic = LocalHapticFeedback.current
+
+    val effectiveState = triState ?: if (selected) TriFilterState.INCLUDED else TriFilterState.NEUTRAL
+    val bg = when (effectiveState) {
+        TriFilterState.INCLUDED -> colors.selBg
+        TriFilterState.EXCLUDED -> colors.surface2
+        TriFilterState.NEUTRAL -> colors.surface
+    }
+    val fg = when (effectiveState) {
+        TriFilterState.INCLUDED -> colors.selFg
+        TriFilterState.EXCLUDED -> colors.err
+        TriFilterState.NEUTRAL -> colors.ink
+    }
+    val borderCol = when (effectiveState) {
+        TriFilterState.INCLUDED -> colors.selBg
+        TriFilterState.EXCLUDED -> colors.err
+        TriFilterState.NEUTRAL -> colors.line
+    }
+    val prefix = when (effectiveState) {
+        TriFilterState.INCLUDED -> if (triState != null) "+ " else ""
+        TriFilterState.EXCLUDED -> "− "
+        TriFilterState.NEUTRAL -> ""
+    }
+
     Box(
         modifier = modifier
-            .defaultMinSize(minHeight = 32.dp)
+            .defaultMinSize(minHeight = minHeight)
             .background(bg, RoundedCornerShape(2.dp))
-            .border(1.dp, if (selected) colors.ink else colors.line, RoundedCornerShape(2.dp))
+            .border(1.dp, borderCol, RoundedCornerShape(2.dp))
             .then(
-                if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+                if (onClick != null) Modifier.clickable {
+                    if (hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                } else Modifier
             )
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = label.uppercase(),
-            style = type.microLabel,
+            text = "$prefix${label.uppercase()}",
+            style = type.microLabel.copy(
+                textDecoration = if (effectiveState == TriFilterState.EXCLUDED) TextDecoration.LineThrough else TextDecoration.None
+            ),
             color = fg,
             maxLines = 1
         )
@@ -377,7 +431,7 @@ fun TuiTabs(
                         Text(
                             text = "^${index + 1} ",
                             style = type.microLabel,
-                            color = if (active) colors.accent else colors.inkDim.copy(alpha = 0.65f)
+                            color = if (active) colors.accentText else colors.inkDim
                         )
                     }
                     Text(
@@ -410,7 +464,7 @@ fun TuiStepper(
 ) {
     val colors = TuiTheme.colors
     val type = TuiTheme.type
-    val totalStr = total?.toString()?.padStart(2, '0') ?: "??"
+    val totalStr = total?.toString()?.padStart(2, '0') ?: "?"
     val curStr = current.toString().padStart(2, '0')
 
     Row(
@@ -577,39 +631,43 @@ fun TuiToastBanner(
     ) {
         if (message != null) {
             LaunchedEffect(message) {
-                delay(2400)
+                delay(2600)
                 onDismiss()
             }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(colors.ink, RoundedCornerShape(2.dp))
+                    .background(colors.selBg, RoundedCornerShape(2.dp))
                     .border(1.dp, colors.accent, RoundedCornerShape(2.dp))
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
                     text = "> $message",
                     style = type.microLabel,
-                    color = colors.bg,
+                    color = colors.selFg,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 if (undoLabel != null && onUndo != null) {
                     Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "[ $undoLabel ]",
-                        style = type.microLabel,
-                        color = colors.accent,
+                    Box(
                         modifier = Modifier
+                            .background(colors.accent, RoundedCornerShape(2.dp))
                             .clickable {
                                 onUndo()
                                 onDismiss()
                             }
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                    )
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = undoLabel.uppercase(),
+                            style = type.microLabel,
+                            color = colors.onAccent
+                        )
+                    }
                 }
             }
         }
@@ -734,8 +792,12 @@ fun TuiBottomSheet(
                 Text(
                     text = "// ${title.uppercase()}",
                     style = type.h2,
-                    color = colors.ink
+                    color = colors.ink,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = "[ CLOSE ]",
                     style = type.microLabel,

@@ -6,10 +6,15 @@ import com.example.data.model.Anime
 import com.example.data.model.AnimeCharacter
 import com.example.data.model.AnimeEpisode
 import com.example.data.model.AnimePoster
+import com.example.data.model.AnimeRankingItem
 import com.example.data.model.AnimeRecommendation
 import com.example.data.model.AnimeRelation
+import com.example.data.model.AnimeScoreBin
 import com.example.data.model.AnimeSource
 import com.example.data.model.AnimeStaffMember
+import com.example.data.model.AnimeStatusDist
+import com.example.data.model.AnimeTag
+import com.example.data.model.AnimeThemes
 import com.example.data.model.AnimeTitle
 import com.example.data.model.CrossSourceScores
 import com.example.data.model.ExternalLinkItem
@@ -42,6 +47,8 @@ object AnimeJsonMapper {
         if (a.scoreCount != null) put("scoreCount", a.scoreCount)
         if (a.rank != null) put("rank", a.rank)
         if (a.popularity != null) put("popularity", a.popularity)
+        if (a.popularityRank != null) put("popularityRank", a.popularityRank)
+        if (a.membersCount != null) put("membersCount", a.membersCount)
         if (a.favorites != null) put("favorites", a.favorites)
         if (a.format != null) put("format", a.format)
         if (a.status != null) put("status", a.status)
@@ -52,8 +59,18 @@ object AnimeJsonMapper {
         if (a.startDate != null) put("startDate", a.startDate)
         if (a.endDate != null) put("endDate", a.endDate)
         if (a.ageRating != null) put("ageRating", a.ageRating)
+        if (a.sourceMaterial != null) put("sourceMaterial", a.sourceMaterial)
+        if (a.countryOfOrigin != null) put("countryOfOrigin", a.countryOfOrigin)
+        put("synonyms", JSONArray(a.synonyms))
+        put("licensedBy", JSONArray(a.licensedBy))
         put("genres", JSONArray(a.genres))
+        put("tags", JSONArray().apply {
+            a.tags.forEach {
+                put(JSONObject().put("name", it.name).put("category", it.category).put("rank", it.rank).put("spoiler", it.isMediaSpoiler))
+            }
+        })
         put("studios", JSONArray(a.studios))
+        put("producers", JSONArray(a.producers))
         if (a.nextEpisode != null) {
             put("nextEpisode", JSONObject().apply {
                 put("episode", a.nextEpisode.episode)
@@ -72,6 +89,7 @@ object AnimeJsonMapper {
                     put("name", it.name)
                     put("role", it.role)
                     if (it.imageUrl != null) put("imageUrl", it.imageUrl)
+                    if (it.description != null) put("description", it.description)
                     if (it.voiceActorName != null) put("voiceActorName", it.voiceActorName)
                     if (it.voiceActorImageUrl != null) put("voiceActorImageUrl", it.voiceActorImageUrl)
                 })
@@ -115,6 +133,21 @@ object AnimeJsonMapper {
             }
         })
         put("pictures", JSONArray(a.pictures))
+        put("scoreDistribution", JSONArray().apply {
+            a.scoreDistribution.forEach { put(JSONObject().put("score", it.score).put("amount", it.amount)) }
+        })
+        put("statusDistribution", JSONArray().apply {
+            a.statusDistribution.forEach { put(JSONObject().put("status", it.status).put("amount", it.amount)) }
+        })
+        put("rankings", JSONArray().apply {
+            a.rankings.forEach { put(JSONObject().put("rank", it.rank).put("type", it.type).put("context", it.context)) }
+        })
+        if (a.themes != null) {
+            put("themes", JSONObject().apply {
+                put("openings", JSONArray(a.themes.openings))
+                put("endings", JSONArray(a.themes.endings))
+            })
+        }
     }
 
     fun jsonToAnime(o: JSONObject): Anime {
@@ -148,6 +181,8 @@ object AnimeJsonMapper {
             scoreCount = if (o.has("scoreCount") && !o.isNull("scoreCount")) o.optInt("scoreCount") else null,
             rank = if (o.has("rank") && !o.isNull("rank")) o.optInt("rank") else null,
             popularity = if (o.has("popularity") && !o.isNull("popularity")) o.optInt("popularity") else null,
+            popularityRank = if (o.has("popularityRank") && !o.isNull("popularityRank")) o.optInt("popularityRank") else null,
+            membersCount = if (o.has("membersCount") && !o.isNull("membersCount")) o.optInt("membersCount") else null,
             favorites = if (o.has("favorites") && !o.isNull("favorites")) o.optInt("favorites") else null,
             format = o.optString("format").takeIf { it.isNotBlank() && it != "null" },
             status = o.optString("status").takeIf { it.isNotBlank() && it != "null" },
@@ -158,8 +193,24 @@ object AnimeJsonMapper {
             startDate = o.optString("startDate").takeIf { it.isNotBlank() && it != "null" },
             endDate = o.optString("endDate").takeIf { it.isNotBlank() && it != "null" },
             ageRating = o.optString("ageRating").takeIf { it.isNotBlank() && it != "null" },
+            sourceMaterial = o.optString("sourceMaterial").takeIf { it.isNotBlank() && it != "null" },
+            countryOfOrigin = o.optString("countryOfOrigin").takeIf { it.isNotBlank() && it != "null" },
+            synonyms = jsonStringList(o.optJSONArray("synonyms")),
+            licensedBy = jsonStringList(o.optJSONArray("licensedBy")),
             genres = jsonStringList(o.optJSONArray("genres")),
+            tags = o.optJSONArray("tags")?.let { arr ->
+                List(arr.length()) {
+                    val x = arr.optJSONObject(it)
+                    AnimeTag(
+                        name = x?.optString("name").orEmpty(),
+                        category = x?.optString("category").orEmpty(),
+                        rank = x?.optInt("rank") ?: 0,
+                        isMediaSpoiler = x?.optBoolean("spoiler") ?: false
+                    )
+                }.filter { it.name.isNotBlank() }
+            }.orEmpty(),
             studios = jsonStringList(o.optJSONArray("studios")),
+            producers = jsonStringList(o.optJSONArray("producers")),
             nextEpisode = neObj?.let { NextEpisodeInfo(it.optInt("episode"), it.optLong("airingAtSeconds")) },
             trailerUrl = o.optString("trailerUrl").takeIf { it.isNotBlank() && it != "null" },
             externalLinks = o.optJSONArray("externalLinks")?.let { arr ->
@@ -175,6 +226,7 @@ object AnimeJsonMapper {
                         name = x?.optString("name").orEmpty(),
                         role = x?.optString("role").orEmpty(),
                         imageUrl = x?.optString("imageUrl")?.takeIf { s -> s.isNotBlank() },
+                        description = x?.optString("description")?.takeIf { s -> s.isNotBlank() },
                         voiceActorName = x?.optString("voiceActorName")?.takeIf { s -> s.isNotBlank() },
                         voiceActorImageUrl = x?.optString("voiceActorImageUrl")?.takeIf { s -> s.isNotBlank() }
                     )
@@ -221,7 +273,31 @@ object AnimeJsonMapper {
                     )
                 }
             }.orEmpty(),
-            pictures = jsonStringList(o.optJSONArray("pictures"))
+            pictures = jsonStringList(o.optJSONArray("pictures")),
+            scoreDistribution = o.optJSONArray("scoreDistribution")?.let { arr ->
+                List(arr.length()) {
+                    val x = arr.optJSONObject(it)
+                    AnimeScoreBin(x?.optInt("score") ?: 0, x?.optInt("amount") ?: 0)
+                }.filter { it.score > 0 }
+            }.orEmpty(),
+            statusDistribution = o.optJSONArray("statusDistribution")?.let { arr ->
+                List(arr.length()) {
+                    val x = arr.optJSONObject(it)
+                    AnimeStatusDist(x?.optString("status").orEmpty(), x?.optInt("amount") ?: 0)
+                }.filter { it.status.isNotBlank() }
+            }.orEmpty(),
+            rankings = o.optJSONArray("rankings")?.let { arr ->
+                List(arr.length()) {
+                    val x = arr.optJSONObject(it)
+                    AnimeRankingItem(x?.optInt("rank") ?: 0, x?.optString("type").orEmpty(), x?.optString("context").orEmpty())
+                }.filter { it.rank > 0 }
+            }.orEmpty(),
+            themes = o.optJSONObject("themes")?.let { th ->
+                AnimeThemes(
+                    openings = jsonStringList(th.optJSONArray("openings")),
+                    endings = jsonStringList(th.optJSONArray("endings"))
+                )
+            }
         )
     }
 

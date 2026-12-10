@@ -11,6 +11,9 @@ import com.example.data.model.AiringScheduleItem
 import com.example.data.model.Anime
 import com.example.data.model.AnimeFilter
 import com.example.data.model.AnimeSource
+import com.example.data.model.HomeSectionId
+import com.example.data.model.LibraryEntry
+import com.example.data.model.LibraryStatus
 import com.example.data.model.SortOption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -24,6 +27,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.Calendar
+import java.util.concurrent.ConcurrentHashMap
+
+data class HomeCategoryData(
+    val loading: Boolean = false,
+    val loaded: Boolean = false,
+    val items: List<Anime> = emptyList(),
+    val anchorTitle: String? = null
+)
 
 data class HomeUiState(
     val loading: Boolean = true,
@@ -38,18 +49,23 @@ data class HomeUiState(
     val seasonal: List<Anime> = emptyList(),
     val topRated: List<Anime> = emptyList(),
     val mostPopular: List<Anime> = emptyList(),
-    val airingToday: List<AiringScheduleItem> = emptyList()
+    val airingToday: List<AiringScheduleItem> = emptyList(),
+    val airingTodayTotalCount: Int = 0,
+    val spotlightGenre: String = "Action",
+    val categories: Map<HomeSectionId, HomeCategoryData> = emptyMap()
 )
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as AniLsApplication
     private val animeRepo = app.animeRepository
+    private val libraryRepo = app.libraryRepository
     private val settingsRepo = app.settingsRepository
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
     private var loadJob: Job? = null
+    private val categoryJobs = ConcurrentHashMap<HomeSectionId, Job>()
 
     private data class HomePrefsKey(
         val source: AnimeSource,
@@ -63,6 +79,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 .map { HomePrefsKey(it.primarySource, it.showAdult, it.fallbackChain) }
                 .distinctUntilChanged()
                 .collect { prefs ->
+                    categoryJobs.values.forEach { it.cancel() }
+                    categoryJobs.clear()
+                    _uiState.value = _uiState.value.copy(categories = emptyMap())
                     loadHome(sourceOverride = prefs.source, forceRefresh = false)
                 }
         }
@@ -80,7 +99,170 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refresh() {
+        categoryJobs.values.forEach { it.cancel() }
+        categoryJobs.clear()
+        _uiState.value = _uiState.value.copy(categories = emptyMap())
         loadHome(sourceOverride = _uiState.value.activeSource, forceRefresh = true)
+    }
+
+    fun selectSpotlightGenre(genre: String) {
+        _uiState.value = _uiState.value.copy(spotlightGenre = genre)
+        ensureCategoryLoaded(HomeSectionId.GENRE_SPOTLIGHT, force = true)
+    }
+
+    fun rerollPlanPicks(entries: List<LibraryEntry>) {
+        val plan = entries.filter { it.status == LibraryStatus.PLAN_TO_WATCH }
+            .shuffled()
+            .take(6)
+            .map { it.toSnapshotAnime() }
+        _uiState.value = _uiState.value.copy(
+            categories = _uiState.value.categories + (HomeSectionId.FROM_PLAN to HomeCategoryData(
+                loading = false,
+                loaded = true,
+                items = plan
+            ))
+        )
+    }
+
+    fun ensureCategoryLoaded(
+        id: HomeSectionId,
+        entries: List<LibraryEntry> = emptyList(),
+        force: Boolean = false
+    ) {
+        val existing = _uiState.value.categories[id]
+        if (!force && existing != null && (existing.loading || existing.loaded)) return
+
+        if (id == HomeSectionId.FROM_PLAN) {
+            rerollPlanPicks(entries)
+            return
+        }
+
+        categoryJobs[id]?.cancel()
+        categoryJobs[id] = viewModelScope.launch {
+            val s = settingsRepo.settingsFlow.first()
+            val src = s.primarySource
+            val prevCat = _uiState.value.categories[id] ?: HomeCategoryData()
+            _uiState.value = _uiState.value.copy(
+                categories = _uiState.value.categories + (id to prevCat.copy(loading = true))
+            )
+
+            try {
+                val (items, anchor) = when (id) {
+                    HomeSectionId.RECOMMENDATIONS -> {
+                        val allEntries = if (entries.isNotEmpty()) entries else libraryRepo.entriesFlow.first()
+                        val seed = allEntries
+                            .filter { it.status == LibraryStatus.WATCHING || it.status == LibraryStatus.COMPLETED }
+                            .maxByOrNull { it.updatedAt }
+                        if (seed != null) {
+                            val recs = animeRepo.getRecommendationsFor(seed.toSnapshotAnime()).take(10)
+                            recs to seed.displayTitle(s.titleLanguage)
+                        } else {
+                            emptyList<Anime>() to null
+                        }
+                    }
+                    HomeSectionId.UPCOMING -> {
+                        val res = animeRepo.browse(
+                            src,
+                            AnimeFilter(status = "UPCOMING", sort = SortOption.POPULARITY),
+                            page = 1,
+                            showAdult = s.showAdult,
+                            allowFallback = s.fallbackChain,
+                            priority = RequestPriority.BACKGROUND
+                        )
+                        res.items.take(10) to null
+                    }
+                    HomeSectionId.TOP_AIRING -> {
+                        val res = animeRepo.browse(
+                            src,
+                            AnimeFilter(status = "AIRING", sort = SortOption.SCORE),
+                            page = 1,
+                            showAdult = s.showAdult,
+                            allowFallback = s.fallbackChain,
+                            priority = RequestPriority.BACKGROUND
+                        )
+                        res.items.take(10) to null
+                    }
+                    HomeSectionId.TOP_MOVIES -> {
+                        val res = animeRepo.browse(
+                            src,
+                            AnimeFilter(format = "MOVIE", sort = SortOption.SCORE),
+                            page = 1,
+                            showAdult = s.showAdult,
+                            allowFallback = s.fallbackChain,
+                            priority = RequestPriority.BACKGROUND
+                        )
+                        res.items.take(10) to null
+                    }
+                    HomeSectionId.MOST_FAVORITED -> {
+                        val res = animeRepo.browse(
+                            src,
+                            AnimeFilter(sort = SortOption.POPULARITY, minScoreTenths = 75),
+                            page = 1,
+                            showAdult = s.showAdult,
+                            allowFallback = s.fallbackChain,
+                            priority = RequestPriority.BACKGROUND
+                        )
+                        res.items.take(10) to null
+                    }
+                    HomeSectionId.HIDDEN_GEMS -> {
+                        val res = animeRepo.browse(
+                            src,
+                            AnimeFilter(sort = SortOption.SCORE, minScoreTenths = 80),
+                            page = 3,
+                            showAdult = s.showAdult,
+                            allowFallback = s.fallbackChain,
+                            priority = RequestPriority.BACKGROUND
+                        )
+                        val gems = res.items.filter { (it.popularityRank ?: it.popularity ?: 1500) >= 800 }
+                            .ifEmpty { res.items }
+                        gems.take(10) to null
+                    }
+                    HomeSectionId.UPDATED_THIS_WEEK -> {
+                        val res = animeRepo.browse(
+                            src,
+                            AnimeFilter(status = "AIRING", sort = SortOption.TRENDING),
+                            page = 1,
+                            showAdult = s.showAdult,
+                            allowFallback = s.fallbackChain,
+                            priority = RequestPriority.BACKGROUND
+                        )
+                        res.items.take(10) to null
+                    }
+                    HomeSectionId.GENRE_SPOTLIGHT -> {
+                        val g = _uiState.value.spotlightGenre
+                        val res = animeRepo.browse(
+                            src,
+                            AnimeFilter(genres = listOf(g), sort = SortOption.POPULARITY),
+                            page = 1,
+                            showAdult = s.showAdult,
+                            allowFallback = s.fallbackChain,
+                            priority = RequestPriority.BACKGROUND
+                        )
+                        res.items.take(10) to g
+                    }
+                    else -> emptyList<Anime>() to null
+                }
+
+                _uiState.value = _uiState.value.copy(
+                    categories = _uiState.value.categories + (id to HomeCategoryData(
+                        loading = false,
+                        loaded = true,
+                        items = items,
+                        anchorTitle = anchor
+                    ))
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    categories = _uiState.value.categories + (id to HomeCategoryData(
+                        loading = false,
+                        loaded = true,
+                        items = emptyList()
+                    ))
+                )
+            }
+        }
     }
 
     fun loadHome(sourceOverride: AnimeSource? = null, forceRefresh: Boolean = false) {
@@ -147,8 +329,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
                 val tr = trendingDef.await()
                 val sched = schedDef.await()
+                val dedupedSched = sched?.first
+                    ?.distinctBy { it.anime.uid to it.episode }
+                    ?.sortedBy { it.airingAtSeconds }
+                    .orEmpty()
 
-                // Emit immediate above-the-fold UI state before secondary sections load
                 _uiState.value = _uiState.value.copy(
                     loading = false,
                     refreshing = false,
@@ -157,10 +342,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     isOfflineCached = tr.isCachedOffline,
                     error = if (tr.isCachedOffline) "ERR NET // OFFLINE // SHOWING CACHED DATA" else null,
                     trending = tr.items.take(12),
-                    airingToday = sched?.first?.take(8).orEmpty()
+                    airingToday = dedupedSched,
+                    airingTodayTotalCount = dedupedSched.size
                 )
 
-                // Wave 2 (Secondary sections staged with BACKGROUND priority to avoid 5-way burst)
+                // Wave 2 (Secondary sections staged with BACKGROUND priority)
                 val seaDef = async {
                     runCatching {
                         animeRepo.getSeasonal(
@@ -211,7 +397,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     mostPopular = pop?.items?.take(5) ?: _uiState.value.mostPopular
                 )
 
-                // Prefetch Detail core of #1 visible trending anime only when idle + Wi-Fi + not Data Saver
                 val net = NetworkMonitor.status.value
                 val dataSaver = settings.resolveDataSaver(net)
                 val firstTrending = tr.items.firstOrNull()

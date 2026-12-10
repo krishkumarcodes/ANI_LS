@@ -83,6 +83,14 @@ private class ProviderRateLimiter(
             delay(waitMs)
         }
     }
+
+    suspend fun currentUsage(): Pair<Int, Int> = mutex.withLock {
+        val now = System.currentTimeMillis()
+        while (windowTimestamps.isNotEmpty() && now - windowTimestamps.first() >= 60_000L) {
+            windowTimestamps.removeFirst()
+        }
+        windowTimestamps.size to maxPerMinute
+    }
 }
 
 object NetworkClient {
@@ -130,6 +138,10 @@ object NetworkClient {
         AnimeSource.KITSU to ProviderRateLimiter(minSpacingMs = 200L, maxPerMinute = 240)
     )
 
+    suspend fun getQuotaUsage(source: AnimeSource): Pair<Int, Int> {
+        return limiters[source]?.currentUsage() ?: (0 to 60)
+    }
+
     private val inFlight = ConcurrentHashMap<String, Deferred<String>>()
 
     suspend fun getString(
@@ -146,7 +158,7 @@ object NetworkClient {
             val request = Request.Builder()
                 .url(url)
                 .apply {
-                    header("User-Agent", "ANI_LS/1.0.2 (Android)")
+                    header("User-Agent", "ANI_LS/1.0.3 (Android)")
                     headers.forEach { (k, v) -> header(k, v) }
                 }
                 .get()
@@ -178,7 +190,7 @@ object NetworkClient {
             val request = Request.Builder()
                 .url(url)
                 .apply {
-                    header("User-Agent", "ANI_LS/1.0.2 (Android)")
+                    header("User-Agent", "ANI_LS/1.0.3 (Android)")
                     header("Content-Type", "application/json")
                     header("Accept", "application/json")
                     headers.forEach { (k, v) -> header(k, v) }

@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -33,6 +34,18 @@ private val TuiShapes = Shapes(
     extraLarge = RoundedCornerShape(2.dp)
 )
 
+fun resolveTuiColors(themeMode: AppThemeMode, systemDark: Boolean): TuiColors = when (themeMode) {
+    AppThemeMode.SYSTEM -> if (systemDark) InkTuiColors else PaperTuiColors
+    AppThemeMode.PAPER -> PaperTuiColors
+    AppThemeMode.INK -> InkTuiColors
+    AppThemeMode.BLUEPRINT -> BlueprintTuiColors
+    AppThemeMode.PHOSPHOR -> PhosphorTuiColors
+    AppThemeMode.AMBER -> AmberTuiColors
+    AppThemeMode.SLATE -> SlateTuiColors
+    AppThemeMode.SAKURA -> SakuraTuiColors
+    AppThemeMode.CONCRETE -> ConcreteTuiColors
+}
+
 @Composable
 fun AniLsTheme(
     settings: AppSettings = AppSettings(),
@@ -40,12 +53,7 @@ fun AniLsTheme(
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
-    val tuiColors = when (settings.themeMode) {
-        AppThemeMode.SYSTEM -> if (systemDark) InkTuiColors else PaperTuiColors
-        AppThemeMode.PAPER -> PaperTuiColors
-        AppThemeMode.INK -> InkTuiColors
-        AppThemeMode.BLUEPRINT -> BlueprintTuiColors
-    }
+    val tuiColors = resolveTuiColors(settings.themeMode, systemDark)
     val tuiType = createTuiTypography(settings.fontOption, settings.fontSizeScale.multiplier)
 
     val m3Scheme = if (tuiColors.isDark) {
@@ -85,6 +93,10 @@ fun AniLsTheme(
         SideEffect {
             val window = (view.context as? Activity)?.window
             if (window != null) {
+                @Suppress("DEPRECATION")
+                window.statusBarColor = tuiColors.bg.toArgb()
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = tuiColors.surface.toArgb()
                 WindowCompat.getInsetsController(window, view).apply {
                     isAppearanceLightStatusBars = !tuiColors.isDark
                     isAppearanceLightNavigationBars = !tuiColors.isDark

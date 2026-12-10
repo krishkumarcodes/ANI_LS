@@ -14,13 +14,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,12 +44,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -62,6 +67,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.model.AnimeSource
 import com.example.data.model.LibraryStatus
+import com.example.data.model.SourceStatus
 import com.example.ui.components.AniLsLogoMark
 import com.example.ui.components.CommandHelpSheet
 import com.example.ui.components.QuickAddStatusSheet
@@ -121,6 +127,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AniLsRootShell(appViewModel: AppViewModel) {
     val colors = TuiTheme.colors
@@ -138,11 +145,14 @@ private fun AniLsRootShell(appViewModel: AppViewModel) {
     val libraryMap by appViewModel.libraryMap.collectAsStateWithLifecycle()
     val sourceSheetOpen by appViewModel.sourceSheetOpen.collectAsStateWithLifecycle()
     val cmdBarOpen by appViewModel.cmdBarOpen.collectAsStateWithLifecycle()
+    val terminalOutput by appViewModel.terminalOutput.collectAsStateWithLifecycle()
+    val commandHistory by appViewModel.commandHistory.collectAsStateWithLifecycle()
     val helpOutput by appViewModel.helpOutput.collectAsStateWithLifecycle()
     val serverHealth by appViewModel.serverHealth.collectAsStateWithLifecycle()
 
     var pendingSearchQuery by remember { mutableStateOf<String?>(null) }
     var pendingGenreFilter by remember { mutableStateOf<String?>(null) }
+    var pendingStudioFilter by remember { mutableStateOf<String?>(null) }
     var pendingSeasonPreset by remember { mutableStateOf(false) }
     var pendingListStatus by remember { mutableStateOf<LibraryStatus?>(null) }
     var sysInitialTab by remember { mutableIntStateOf(0) }
@@ -196,6 +206,7 @@ private fun AniLsRootShell(appViewModel: AppViewModel) {
                 is AppNavigationEvent.OpenTab -> {
                     event.searchQuery?.let { pendingSearchQuery = it }
                     event.genreFilter?.let { pendingGenreFilter = it }
+                    event.studioFilter?.let { pendingStudioFilter = it }
                     if (event.seasonPreset) pendingSeasonPreset = true
                     event.listStatus?.let { pendingListStatus = it }
                     navController.navigate(event.tabRoute) {
@@ -212,7 +223,7 @@ private fun AniLsRootShell(appViewModel: AppViewModel) {
 
     // Live clock in top bar (paused when app is backgrounded)
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             nowMs = System.currentTimeMillis()
@@ -233,9 +244,9 @@ private fun AniLsRootShell(appViewModel: AppViewModel) {
         activeSlotIndex >= 0 -> BOTTOM_SLOTS[activeSlotIndex].title
         else -> "ANI_LS"
     }
+    val imeVisible = WindowInsets.isImeVisible
 
     TuiCanvasScaffoldBackground {
-        // Centered 500dp column on tablets/desktop so grid background shows on the sides
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.TopCenter
@@ -293,7 +304,7 @@ private fun AniLsRootShell(appViewModel: AppViewModel) {
                             Box(
                                 modifier = Modifier
                                     .background(
-                                        if (cmdBarOpen) colors.ink else colors.surface,
+                                        if (cmdBarOpen) colors.selBg else colors.surface,
                                         RoundedCornerShape(2.dp)
                                     )
                                     .border(1.dp, colors.line, RoundedCornerShape(2.dp))
@@ -304,71 +315,83 @@ private fun AniLsRootShell(appViewModel: AppViewModel) {
                                 Icon(
                                     imageVector = Icons.Outlined.Terminal,
                                     contentDescription = "Command Bar",
-                                    tint = if (cmdBarOpen) colors.bg else colors.ink,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .background(colors.surface, RoundedCornerShape(2.dp))
-                                    .border(1.dp, colors.line, RoundedCornerShape(2.dp))
-                                    .clickable {
-                                        sysInitialTab = 1
-                                        navController.navigate("sys") {
-                                            popUpTo("home") { saveState = true }
-                                            launchSingleTop = true
-                                        }
-                                    }
-                                    .padding(horizontal = 7.dp, vertical = 5.dp)
-                                    .testTag("top_settings_btn")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Settings,
-                                    contentDescription = "Settings",
-                                    tint = colors.ink,
+                                    tint = if (cmdBarOpen) colors.selFg else colors.ink,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
                     }
 
-                    TuiDottedDivider()
+                    if (!isDetailRoute) {
+                        TuiDottedDivider()
 
-                    val netStatus = TuiTheme.network
-                    val saverActive = TuiTheme.isDataSaverActive
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = clockStr,
-                            style = type.microLabel,
-                            color = colors.inkDim
-                        )
+                        val netStatus = TuiTheme.network
+                        val saverActive = TuiTheme.isDataSaverActive
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (!netStatus.isOnline) {
-                                Text(
-                                    text = "[OFFLINE]",
-                                    style = type.microLabel,
-                                    color = colors.err
-                                )
-                            } else if (saverActive) {
-                                Text(
-                                    text = "[SAVER]",
-                                    style = type.microLabel,
-                                    color = colors.warn
-                                )
-                            }
                             Text(
-                                text = "LIB:${libraryMap.size.toString().padStart(2, '0')} :: ${settings.posterFx.label}",
+                                text = clockStr,
                                 style = type.microLabel,
                                 color = colors.inkDim
                             )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (!netStatus.isOnline) {
+                                    Text(
+                                        text = "[OFFLINE]",
+                                        style = type.microLabel,
+                                        color = colors.err
+                                    )
+                                } else if (saverActive) {
+                                    Text(
+                                        text = "[SAVER]",
+                                        style = type.microLabel,
+                                        color = colors.warn
+                                    )
+                                }
+                                // Clickable 3-dot source health indicator
+                                Row(
+                                    modifier = Modifier
+                                        .clickable { appViewModel.setSourceSheetOpen(true) }
+                                        .padding(vertical = 1.dp)
+                                        .testTag("source_health_strip"),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AnimeSource.entries.forEach { src ->
+                                        val h = serverHealth[src]?.status ?: SourceStatus.CHECKING
+                                        val dot = when (h) {
+                                            SourceStatus.OK -> "●"
+                                            SourceStatus.SLOW, SourceStatus.DEGRADED -> "◐"
+                                            SourceStatus.DOWN -> "○"
+                                            SourceStatus.CHECKING -> "◌"
+                                        }
+                                        val dotColor = when (h) {
+                                            SourceStatus.OK -> colors.ok
+                                            SourceStatus.SLOW, SourceStatus.DEGRADED -> colors.warn
+                                            SourceStatus.DOWN -> colors.err
+                                            SourceStatus.CHECKING -> colors.inkDim
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = src.shortCode,
+                                                style = type.microLabel,
+                                                color = if (src == settings.primarySource) colors.ink else colors.inkDim
+                                            )
+                                            Text(
+                                                text = dot,
+                                                style = type.microLabel,
+                                                color = dotColor
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -444,10 +467,12 @@ private fun AniLsRootShell(appViewModel: AppViewModel) {
                                 appViewModel = appViewModel,
                                 initialQuery = pendingSearchQuery,
                                 initialGenre = pendingGenreFilter,
+                                initialStudio = pendingStudioFilter,
                                 initialSeasonPreset = pendingSeasonPreset,
                                 onConsumedPreset = {
                                     pendingSearchQuery = null
                                     pendingGenreFilter = null
+                                    pendingStudioFilter = null
                                     pendingSeasonPreset = false
                                 }
                             )
@@ -492,63 +517,82 @@ private fun AniLsRootShell(appViewModel: AppViewModel) {
                             )
                         }
                     }
+
+                    // Dim scrim behind command bar
+                    if (cmdBarOpen) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.42f))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { appViewModel.toggleCmdBar(false) }
+                                )
+                        )
+                    }
                 }
 
                 // COLLAPSIBLE COMMAND BAR
                 TuiCommandBar(
                     visible = cmdBarOpen,
+                    terminalOutput = terminalOutput,
+                    commandHistory = commandHistory,
                     onExecute = { appViewModel.executeCommand(it) },
+                    onClearOutput = { appViewModel.clearTerminalOutput() },
                     onClose = { appViewModel.toggleCmdBar(false) }
                 )
 
-                // 5-SLOT BOTTOM NAV BAR (inverted active slot)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.surface)
-                        .border(1.dp, colors.line)
-                        .navigationBarsPadding()
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    BOTTOM_SLOTS.forEach { slot ->
-                        val active = currentRoute == slot.route
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .background(
-                                    if (active) colors.ink else colors.surface,
-                                    RoundedCornerShape(2.dp)
-                                )
-                                .border(
-                                    1.dp,
-                                    if (active) colors.ink else colors.line.copy(alpha = 0.45f),
-                                    RoundedCornerShape(2.dp)
-                                )
-                                .clickable {
-                                    if (slot.route == "sys") sysInitialTab = 0
-                                    navController.navigate(slot.route) {
-                                        popUpTo("home") { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
+                // 5-SLOT BOTTOM NAV BAR (hidden when keyboard is open)
+                if (!imeVisible) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(colors.surface)
+                            .border(1.dp, colors.line)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        BOTTOM_SLOTS.forEach { slot ->
+                            val active = currentRoute == slot.route
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(
+                                        if (active) colors.selBg else colors.surface,
+                                        RoundedCornerShape(2.dp)
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (active) colors.selBg else colors.line.copy(alpha = 0.45f),
+                                        RoundedCornerShape(2.dp)
+                                    )
+                                    .clickable {
+                                        if (slot.route == "sys") sysInitialTab = 0
+                                        navController.navigate(slot.route) {
+                                            popUpTo("home") { saveState = true }
+                                            launchSingleTop = true
+                                            restoreState = true
+                                        }
                                     }
-                                }
-                                .padding(vertical = 7.dp)
-                                .testTag("nav_${slot.code.lowercase()}"),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Icon(
-                                imageVector = slot.icon,
-                                contentDescription = slot.title,
-                                tint = if (active) colors.bg else colors.ink,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = slot.code,
-                                style = type.microLabel,
-                                color = if (active) colors.bg else colors.inkDim
-                            )
+                                    .padding(vertical = 7.dp)
+                                    .testTag("nav_${slot.code.lowercase()}"),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = slot.icon,
+                                    contentDescription = slot.title,
+                                    tint = if (active) colors.selFg else colors.ink,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = slot.code,
+                                    style = type.microLabel,
+                                    color = if (active) colors.selFg else colors.inkDim
+                                )
+                            }
                         }
                     }
                 }
@@ -561,6 +605,7 @@ private fun AniLsRootShell(appViewModel: AppViewModel) {
                 anime = target,
                 existingEntry = libraryMap[target.uid],
                 onSelectStatus = { st -> appViewModel.addOrUpdateStatus(target, st) },
+                onSetScore = { score -> appViewModel.updateScore(target.uid, score) },
                 onRemove = { appViewModel.removeFromLibrary(target.uid) },
                 onOpenDetail = { appViewModel.navigateToDetail(target.source, target.id) },
                 onDismiss = { appViewModel.closeQuickAdd() }

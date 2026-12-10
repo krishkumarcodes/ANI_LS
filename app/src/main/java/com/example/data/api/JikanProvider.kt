@@ -9,8 +9,11 @@ import com.example.data.model.AnimePoster
 import com.example.data.model.AnimeRecommendation
 import com.example.data.model.AnimeRelation
 import com.example.data.model.AnimeSource
+import com.example.data.model.AnimeTag
+import com.example.data.model.AnimeThemes
 import com.example.data.model.AnimeTitle
 import com.example.data.model.ExternalLinkItem
+import com.example.data.model.FilterCatalogItem
 import com.example.data.model.PageResult
 import com.example.data.model.SortOption
 import kotlinx.coroutines.CancellationException
@@ -19,6 +22,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.util.Locale
 import kotlin.random.Random
 
 object JikanProvider {
@@ -66,7 +70,10 @@ object JikanProvider {
         "gourmet" to 47,
         "workplace" to 48,
         "isekai" to 62,
-        "psychological thriller" to 40
+        "reincarnation" to 72,
+        "time travel" to 78,
+        "idol" to 60,
+        "gore" to 58
     )
 
     @Volatile
@@ -116,11 +123,14 @@ object JikanProvider {
         showAdult: Boolean = false,
         priority: RequestPriority = RequestPriority.USER
     ): PageResult<Anime> {
-        val hasQuery = filter.query.isNotBlank()
-        val hasExtra = hasQuery || filter.format != null || filter.status != null ||
-            filter.genres.isNotEmpty() || filter.minScore > 0
+        val effectiveQuery = filter.query.ifBlank { filter.studio.orEmpty() }.trim()
+        val hasQuery = effectiveQuery.isNotBlank()
+        val hasAnyFilter = hasQuery || filter.format != null || filter.status != null ||
+            filter.genres.isNotEmpty() || filter.excludedGenres.isNotEmpty() ||
+            filter.tags.isNotEmpty() || filter.excludedTags.isNotEmpty() ||
+            filter.resolvedMinScoreTenths > 0 || filter.yearFrom != null || filter.yearTo != null
 
-        if (!hasExtra) {
+        if (!hasAnyFilter) {
             if (filter.season != null && filter.year != null) {
                 return getSeason(filter.year, filter.season.lowercase(), page)
             }
@@ -139,22 +149,32 @@ object JikanProvider {
         params.add("limit=${limit.coerceIn(1, 25)}")
         if (!showAdult) params.add("sfw=true")
         if (hasQuery) {
-            params.add("q=${URLEncoder.encode(filter.query.trim(), "UTF-8")}")
+            params.add("q=${URLEncoder.encode(effectiveQuery, "UTF-8")}")
         }
         filter.format?.let { params.add("type=${it.lowercase()}") }
         filter.status?.let {
             val st = when (it.uppercase()) {
                 "AIRING", "RELEASING" -> "airing"
                 "FINISHED" -> "complete"
-                "UPCOMING" -> "upcoming"
+                "UPCOMING", "NOT_YET_RELEASED" -> "upcoming"
                 else -> it.lowercase()
             }
             params.add("status=$st")
         }
-        if (filter.minScore > 0) params.add("min_score=${filter.minScore}")
-        if (filter.genres.isNotEmpty()) {
-            val ids = resolveGenreIds(filter.genres)
-            if (ids.isNotEmpty()) params.add("genres=${ids.joinToString(",")}")
+        val tenths = filter.resolvedMinScoreTenths
+        if (tenths > 0) {
+            params.add("min_score=${String.format(Locale.US, "%.1f", tenths / 10.0)}")
+        }
+
+        val includeNames = (filter.genres + filter.tags).distinct()
+        if (includeNames.isNotEmpty()) {
+            val ids = resolveGenreIds(includeNames)
+            if (ids.isNotEmpty()) params.add("genres=${ids.distinct().joinToString(",")}")
+        }
+        val excludeNames = (filter.excludedGenres + filter.excludedTags).distinct()
+        if (excludeNames.isNotEmpty()) {
+            val exIds = resolveGenreIds(excludeNames)
+            if (exIds.isNotEmpty()) params.add("genres_exclude=${exIds.distinct().joinToString(",")}")
         }
 
         val yearVal = filter.year
@@ -169,6 +189,9 @@ object JikanProvider {
             }
             params.add("start_date=$startDate")
             params.add("end_date=$endDate")
+        } else {
+            filter.yearFrom?.let { params.add("start_date=$it-01-01") }
+            filter.yearTo?.let { params.add("end_date=$it-12-31") }
         }
 
         when (filter.sort) {
@@ -201,18 +224,25 @@ object JikanProvider {
         return withContext(Dispatchers.Default) { parseAnimePage(json) }
     }
 
+    suspend fun previewCount(filter: AnimeFilter, showAdult: Boolean): Int? {
+        return runCatching {
+            browse(filter, page = 1, limit = 1, showAdult = showAdult, priority = RequestPriority.BACKGROUND).totalCount
+        }.getOrNull()
+    }
+
     private suspend fun resolveGenreIds(genres: List<String>): List<Int> {
         val currentMap = genreIdMap
         val mapped = genres.mapNotNull { g ->
             val key = g.trim().lowercase()
             currentMap[key] ?: when (key) {
                 "thriller" -> currentMap["suspense"]
+                "science fiction" -> currentMap["sci-fi"]
                 else -> null
             }
         }
         if (mapped.size == genres.size) return mapped
         return try {
-            fetchGenreMap()
+            getFilterCatalog(showAdult = true)
             genres.mapNotNull { genreIdMap[it.trim().lowercase()] }
         } catch (e: CancellationException) {
             throw e
@@ -264,7 +294,6 @@ object JikanProvider {
         }
     }
 
-    /** Core Detail ONLY — characters, episodes, recommendations & pictures load lazily on demand */
     suspend fun getDetailCore(malId: Int): Anime {
         val fullJson = getJson("/anime/$malId/full", "detail:$malId:full")
         val dataObj = fullJson.optJSONObject("data")
@@ -272,12 +301,25 @@ object JikanProvider {
         return withContext(Dispatchers.Default) { parseAnime(dataObj) }
     }
 
+    suspend fun getThemes(malId: Int): AnimeThemes {
+        val tJson = getJson("/anime/$malId/themes", "detail:$malId:themes", maxRetries = 1)
+        return withContext(Dispatchers.Default) {
+            val data = tJson.optJSONObject("data") ?: return@withContext AnimeThemes()
+            val opArr = data.optJSONArray("openings") ?: JSONArray()
+            val edArr = data.optJSONArray("endings") ?: JSONArray()
+            AnimeThemes(
+                openings = List(opArr.length()) { opArr.optString(it) }.filter { it.isNotBlank() },
+                endings = List(edArr.length()) { edArr.optString(it) }.filter { it.isNotBlank() }
+            )
+        }
+    }
+
     suspend fun getCharacters(malId: Int): List<AnimeCharacter> {
         val cJson = getJson("/anime/$malId/characters", "detail:$malId:chars", maxRetries = 1)
         return withContext(Dispatchers.Default) {
             val arr = cJson.optJSONArray("data") ?: JSONArray()
             buildList {
-                for (i in 0 until minOf(arr.length(), 14)) {
+                for (i in 0 until minOf(arr.length(), 16)) {
                     runCatching {
                         val obj = arr.optJSONObject(i) ?: return@runCatching
                         val charObj = obj.optJSONObject("character")
@@ -382,37 +424,36 @@ object JikanProvider {
         }
     }
 
-    suspend fun getGenres(): List<String> {
-        try {
-            fetchGenreMap()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // Fall back to built-in MAL genres
-        }
-        return genreIdMap.keys
-            .filter { it != "thriller" && it != "psychological thriller" }
-            .distinct()
-            .sorted()
-            .map { key ->
-                key.split(" ").joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
-            }
-    }
-
-    private suspend fun fetchGenreMap() {
-        val json = getJson("/genres/anime", "genres")
-        val arr = json.optJSONArray("data") ?: JSONArray()
+    suspend fun getFilterCatalog(showAdult: Boolean = false): List<FilterCatalogItem> {
         val map = defaultGenreIdMap.toMutableMap()
-        for (i in 0 until arr.length()) {
-            val obj = arr.optJSONObject(i) ?: continue
-            val name = obj.optString("name")
-            val id = obj.optInt("mal_id")
-            if (name.isNotBlank() && id > 0 && !name.equals("Hentai", true)) {
-                map[name.lowercase()] = id
+        val out = mutableListOf<FilterCatalogItem>()
+        val filters = if (showAdult) {
+            listOf("genres" to "Genre", "themes" to "Theme", "demographics" to "Demographic", "explicit_genres" to "Explicit")
+        } else {
+            listOf("genres" to "Genre", "themes" to "Theme", "demographics" to "Demographic")
+        }
+        for ((apiFilter, catLabel) in filters) {
+            runCatching {
+                val json = getJson("/genres/anime?filter=$apiFilter", "catalog:$apiFilter")
+                val arr = json.optJSONArray("data") ?: JSONArray()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val name = obj.optString("name").cleanText() ?: continue
+                    val id = obj.optInt("mal_id")
+                    val isAdult = name.equals("Hentai", true) || apiFilter == "explicit_genres"
+                    if (!showAdult && isAdult) continue
+                    if (id > 0) map[name.lowercase()] = id
+                    out.add(FilterCatalogItem(name = name, category = catLabel, isAdult = isAdult))
+                }
             }
         }
         genreIdMap = map
+        return out.distinctBy { it.name.lowercase() }
     }
+
+    suspend fun getGenres(): List<String> =
+        getFilterCatalog(showAdult = false).filter { it.category == "Genre" }.map { it.name }
+            .ifEmpty { defaultGenreIdMap.keys.sorted().map { it.replaceFirstChar { c -> c.uppercase() } } }
 
     suspend fun getRandomPopular(): Anime? {
         val page = Random.nextInt(1, 6)
@@ -422,6 +463,9 @@ object JikanProvider {
     private fun parseAnimePage(json: JSONObject): PageResult<Anime> {
         val pag = json.optJSONObject("pagination")
         val hasNext = pag?.optBoolean("has_next_page", false) == true
+        val total = pag?.optJSONObject("items")?.let { itemsObj ->
+            if (!itemsObj.isNull("total")) itemsObj.optInt("total") else null
+        }
         val arr = json.optJSONArray("data") ?: JSONArray()
         val list = buildList(arr.length()) {
             for (i in 0 until arr.length()) {
@@ -433,7 +477,7 @@ object JikanProvider {
                 }
             }
         }
-        return PageResult(list, hasNext, AnimeSource.JIKAN)
+        return PageResult(list, hasNext, AnimeSource.JIKAN, totalCount = total)
     }
 
     private fun parseAnime(a: JSONObject): Anime {
@@ -452,6 +496,19 @@ object JikanProvider {
             }
         }
 
+        val themesArr = a.optJSONArray("themes") ?: JSONArray()
+        val demoArr = a.optJSONArray("demographics") ?: JSONArray()
+        val tags = buildList {
+            for (i in 0 until themesArr.length()) {
+                val n = themesArr.optJSONObject(i)?.optString("name")?.cleanText() ?: continue
+                add(AnimeTag(name = n, category = "Theme", rank = 80))
+            }
+            for (i in 0 until demoArr.length()) {
+                val n = demoArr.optJSONObject(i)?.optString("name")?.cleanText() ?: continue
+                add(AnimeTag(name = n, category = "Demographic", rank = 80))
+            }
+        }
+
         val studiosArr = a.optJSONArray("studios") ?: JSONArray()
         val studios = buildList {
             for (i in 0 until studiosArr.length()) {
@@ -460,8 +517,33 @@ object JikanProvider {
             }
         }
 
+        val producersArr = a.optJSONArray("producers") ?: JSONArray()
+        val producers = buildList {
+            for (i in 0 until producersArr.length()) {
+                val n = producersArr.optJSONObject(i)?.optString("name")?.cleanText()
+                if (!n.isNullOrBlank()) add(n)
+            }
+        }
+
+        val licensorsArr = a.optJSONArray("licensors") ?: JSONArray()
+        val licensors = buildList {
+            for (i in 0 until licensorsArr.length()) {
+                val n = licensorsArr.optJSONObject(i)?.optString("name")?.cleanText()
+                if (!n.isNullOrBlank()) add(n)
+            }
+        }
+
+        val synArr = a.optJSONArray("title_synonyms") ?: JSONArray()
+        val synonyms = List(synArr.length()) { synArr.optString(it) }.filter { it.isNotBlank() && !it.equals("null", true) }.take(4)
+
         val extArr = a.optJSONArray("external") ?: JSONArray()
+        val streamArr = a.optJSONArray("streaming") ?: JSONArray()
         val links = buildList {
+            for (i in 0 until streamArr.length()) {
+                val e = streamArr.optJSONObject(i) ?: continue
+                val url = e.optString("url").cleanText() ?: continue
+                add(ExternalLinkItem(e.optString("name").cleanText() ?: "STREAM", url))
+            }
             for (i in 0 until extArr.length()) {
                 val e = extArr.optJSONObject(i) ?: continue
                 val url = e.optString("url").cleanText() ?: continue
@@ -532,6 +614,8 @@ object JikanProvider {
             scoreCount = if (a.isNull("scored_by")) null else a.optInt("scored_by").takeIf { it > 0 },
             rank = if (a.isNull("rank")) null else a.optInt("rank").takeIf { it > 0 },
             popularity = if (a.isNull("popularity")) null else a.optInt("popularity").takeIf { it > 0 },
+            popularityRank = if (a.isNull("popularity")) null else a.optInt("popularity").takeIf { it > 0 },
+            membersCount = if (a.isNull("members")) null else a.optInt("members").takeIf { it > 0 },
             favorites = if (a.isNull("favorites")) null else a.optInt("favorites"),
             format = a.optString("type").cleanText(),
             status = statusNormalized,
@@ -542,8 +626,13 @@ object JikanProvider {
             startDate = startDate,
             endDate = endDate,
             ageRating = a.optString("rating").cleanText(),
+            sourceMaterial = a.optString("source").cleanText(),
+            synonyms = synonyms,
+            licensedBy = licensors,
             genres = genres,
+            tags = tags,
             studios = studios,
+            producers = producers,
             trailerUrl = trailerUrl,
             externalLinks = links,
             relations = relations

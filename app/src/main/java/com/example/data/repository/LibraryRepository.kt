@@ -25,7 +25,6 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 
 class LibraryRepository(
     private val libraryDao: LibraryDao,
@@ -36,7 +35,6 @@ class LibraryRepository(
     private val activityFlushLock = Any()
     private var pendingActivityCount = 0
     private var activityFlushJob: Job? = null
-    private val episodeSyncJobs = ConcurrentHashMap<String, Job>()
 
     val entriesFlow: Flow<List<LibraryEntry>> = libraryDao.observeAll()
         .map { list -> list.map { it.toDomain() } }
@@ -66,12 +64,12 @@ class LibraryRepository(
         val now = System.currentTimeMillis()
         val today = todayIso()
         val newEntry = if (existing != null) {
-            // Preserve the existing chosen poster URLs to dedupe images across source switches
             existing.copy(
                 status = status,
                 episodesWatched = if (status == LibraryStatus.COMPLETED && anime.episodes != null) {
                     anime.episodes
                 } else existing.episodesWatched,
+                startDate = if (status == LibraryStatus.WATCHING && existing.startDate.isBlank()) today else existing.startDate,
                 finishDate = if (status == LibraryStatus.COMPLETED && existing.finishDate.isBlank()) today else existing.finishDate,
                 updatedAt = now
             )
@@ -126,12 +124,30 @@ class LibraryRepository(
         }
     }
 
+    /**
+     * Increments/decrements watched episodes.
+     * Moving +1 on a PLAN_TO_WATCH item automatically promotes it to WATCHING and sets startDate.
+     */
     suspend fun incrementEpisode(uid: String, delta: Int): Pair<LibraryEntry?, LibraryEntry?> {
         val current = getEntry(uid) ?: return null to null
         val maxEp = current.totalEpisodes ?: Int.MAX_VALUE
         val nextEp = (current.episodesWatched + delta).coerceIn(0, maxEp)
         if (nextEp == current.episodesWatched) return current to current
+
+        val today = todayIso()
+        val promotedStatus = if (delta > 0 && current.status == LibraryStatus.PLAN_TO_WATCH) {
+            LibraryStatus.WATCHING
+        } else {
+            current.status
+        }
+        val nextStart = if (promotedStatus == LibraryStatus.WATCHING && current.startDate.isBlank()) {
+            today
+        } else {
+            current.startDate
+        }
         val updated = current.copy(
+            status = promotedStatus,
+            startDate = nextStart,
             episodesWatched = nextEp,
             updatedAt = System.currentTimeMillis()
         )
@@ -140,18 +156,44 @@ class LibraryRepository(
         return current to updated
     }
 
+    suspend fun markEpisodesUpTo(uid: String, upToEpisode: Int): Pair<LibraryEntry?, LibraryEntry?> {
+        val current = getEntry(uid) ?: return null to null
+        val capped = upToEpisode.coerceIn(1, current.totalEpisodes ?: upToEpisode)
+        val set = current.watchedEpisodes.toMutableSet()
+        for (i in 1..capped) set.add(i)
+        val today = todayIso()
+        val promotedStatus = if (current.status == LibraryStatus.PLAN_TO_WATCH) LibraryStatus.WATCHING else current.status
+        val nextStart = if (promotedStatus == LibraryStatus.WATCHING && current.startDate.isBlank()) today else current.startDate
+        val updated = current.copy(
+            status = promotedStatus,
+            startDate = nextStart,
+            watchedEpisodes = set,
+            episodesWatched = maxOf(current.episodesWatched, capped).coerceIn(0, current.totalEpisodes ?: Int.MAX_VALUE),
+            updatedAt = System.currentTimeMillis()
+        )
+        safeUpsert(updated)
+        scheduleCoalescedActivity()
+        return current to updated
+    }
+
     suspend fun toggleEpisodeChecked(uid: String, episodeNum: Int): LibraryEntry? {
         val current = getEntry(uid) ?: return null
         val set = current.watchedEpisodes.toMutableSet()
-        if (!set.add(episodeNum)) set.remove(episodeNum)
+        val added = set.add(episodeNum)
+        if (!added) set.remove(episodeNum)
         val maxWatched = maxOf(set.size, set.maxOrNull() ?: 0)
+        val today = todayIso()
+        val promotedStatus = if (added && current.status == LibraryStatus.PLAN_TO_WATCH) LibraryStatus.WATCHING else current.status
+        val nextStart = if (promotedStatus == LibraryStatus.WATCHING && current.startDate.isBlank()) today else current.startDate
         val updated = current.copy(
+            status = promotedStatus,
+            startDate = nextStart,
             watchedEpisodes = set,
             episodesWatched = maxWatched.coerceIn(0, current.totalEpisodes ?: Int.MAX_VALUE),
             updatedAt = System.currentTimeMillis()
         )
         safeUpsert(updated)
-        scheduleCoalescedActivity()
+        if (added) scheduleCoalescedActivity()
         return updated
     }
 
@@ -169,6 +211,13 @@ class LibraryRepository(
             }
             true
         }
+    }
+
+    suspend fun toggleFavoriteByUid(uid: String): Boolean {
+        val existing = getEntry(uid) ?: return false
+        val next = !existing.isFavorite
+        safeUpsert(existing.copy(isFavorite = next, updatedAt = System.currentTimeMillis()))
+        return next
     }
 
     suspend fun removeEntry(uid: String): LibraryEntry? {
@@ -341,7 +390,6 @@ class LibraryRepository(
             .onFailure { HttpDebugLog.recordError("DB WRITE ERR: ${it.message}") }
     }
 
-    /** Coalesce rapid watch activity bumps over 300ms to prevent DB thrashing on repeated +1 taps */
     private fun scheduleCoalescedActivity() {
         synchronized(activityFlushLock) {
             pendingActivityCount++

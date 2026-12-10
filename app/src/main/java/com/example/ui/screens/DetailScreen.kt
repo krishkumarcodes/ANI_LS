@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,24 +24,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -57,21 +54,24 @@ import com.example.data.model.Anime
 import com.example.data.model.AnimeSource
 import com.example.data.model.DetailSection
 import com.example.data.model.LibraryEntry
-import com.example.data.model.LibraryStatus
 import com.example.notifications.ReminderScheduler
+import com.example.ui.components.PixelIcon
+import com.example.ui.components.PixelIconType
+import com.example.ui.components.QuickAddStatusSheet
 import com.example.ui.components.TuiBottomSheet
 import com.example.ui.components.TuiBtn
 import com.example.ui.components.TuiBtnVariant
 import com.example.ui.components.TuiChip
 import com.example.ui.components.TuiDottedDivider
 import com.example.ui.components.TuiErrorBanner
+import com.example.ui.components.TuiFormatters
 import com.example.ui.components.TuiKVTable
 import com.example.ui.components.TuiPanel
 import com.example.ui.components.TuiPosterImage
-import com.example.ui.components.TuiSafeErrorCard
 import com.example.ui.components.TuiSegBar
 import com.example.ui.components.TuiSkeletonBlock
 import com.example.ui.components.TuiStepper
+import com.example.ui.components.TuiTabs
 import com.example.ui.components.parseHexColorOrNull
 import com.example.ui.components.tuiCornerBrackets
 import com.example.ui.theme.TuiTheme
@@ -82,7 +82,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class)
+private val STREAMING_SITES = setOf(
+    "crunchyroll", "netflix", "hulu", "hidive", "amazon", "prime video",
+    "disney", "disney+", "youtube", "bilibili", "muse", "ani-one", "funimation", "tubi"
+)
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun DetailScreen(
     source: AnimeSource,
@@ -104,8 +109,11 @@ fun DetailScreen(
     val state by detailViewModel.uiState.collectAsStateWithLifecycle()
     val entry by detailViewModel.libraryEntry.collectAsStateWithLifecycle()
 
+    var selectedTab by remember(source, animeId) { mutableIntStateOf(0) }
     var synopsisExpanded by remember { mutableStateOf(false) }
+    var showSpoilerTags by remember { mutableStateOf(false) }
     var statusSheetOpen by remember { mutableStateOf(false) }
+    var sourceSheetOpen by remember { mutableStateOf(false) }
     var removeConfirmOpen by remember { mutableStateOf(false) }
     var fullPosterOpen by remember { mutableStateOf(false) }
     var pendingIcsContent by remember { mutableStateOf<String?>(null) }
@@ -141,463 +149,221 @@ fun DetailScreen(
         }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // Top action bar: Back, Source badge, Share
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TuiBtn(label = "← BACK", onClick = onBack)
+    val triggerRemind: () -> Unit = {
+        val nextEp = state.anime?.nextEpisode
+        val mainTitle = state.anime?.title?.preferred(settings.titleLanguage).orEmpty()
+        if (nextEp != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (granted) {
+                    ReminderScheduler.scheduleLocalNotification(
+                        context, mainTitle, nextEp.episode, nextEp.airingAtSeconds
+                    )
+                    appViewModel.showToast("REMINDER SET FOR EP ${nextEp.episode}")
+                } else {
+                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            } else {
+                ReminderScheduler.scheduleLocalNotification(
+                    context, mainTitle, nextEp.episode, nextEp.airingAtSeconds
+                )
+                appViewModel.showToast("REMINDER SET FOR EP ${nextEp.episode}")
+            }
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Top action bar: Back + tappable cross-source switcher + Share
+            item {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TuiChip(label = "SRC: ${source.shortCode}", selected = true)
-                    state.anime?.let { a ->
+                    TuiBtn(label = "← BACK", minHeight = 36.dp, onClick = onBack)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         TuiBtn(
-                            label = "⇪ SHARE",
-                            onClick = {
-                                val title = a.title.preferred(settings.titleLanguage)
-                                val url = a.externalLinks.firstOrNull()?.url ?: "https://anilist.co/anime/${a.id}"
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    this.type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, "$title // $url")
-                                }
-                                context.startActivity(Intent.createChooser(intent, "Share Anime"))
-                            }
+                            label = if (state.switchingSource) "SWITCHING" else "SRC: ${source.shortCode} ▾",
+                            loading = state.switchingSource,
+                            minHeight = 36.dp,
+                            variant = TuiBtnVariant.SOLID,
+                            onClick = { sourceSheetOpen = true }
                         )
+                        state.anime?.let { a ->
+                            TuiBtn(
+                                label = "⇪",
+                                minHeight = 36.dp,
+                                contentDescription = "Share anime",
+                                onClick = {
+                                    val title = a.title.preferred(settings.titleLanguage)
+                                    val url = a.externalLinks.firstOrNull()?.url ?: "https://anilist.co/anime/${a.id}"
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        this.type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, "$title // $url")
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, "Share Anime"))
+                                }
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        if (state.error != null) {
-            item {
-                TuiErrorBanner(
-                    message = state.error!!,
-                    onRetry = { detailViewModel.load(source, animeId, forceRefresh = true) }
-                )
+            if (state.error != null) {
+                item {
+                    TuiErrorBanner(
+                        message = state.error!!,
+                        onRetry = { detailViewModel.load(source, animeId, forceRefresh = true) }
+                    )
+                }
             }
-        }
 
-        if (state.loading) {
-            items(4) { TuiSkeletonBlock(height = 110.dp) }
-            return@LazyColumn
-        }
+            if (state.loading) {
+                items(4) { TuiSkeletonBlock(height = 110.dp) }
+                return@LazyColumn
+            }
 
-        val anime = state.anime ?: return@LazyColumn
-        val mainTitle = anime.title.preferred(settings.titleLanguage)
-        val altTitle = anime.title.secondary(settings.titleLanguage)
+            val anime = state.anime ?: return@LazyColumn
+            val mainTitle = anime.title.preferred(settings.titleLanguage)
+            val altTitle = anime.title.secondary(settings.titleLanguage)
 
-        // 1. HERO + TITLE BLOCK (skip banner download in Data Saver, tap poster for full HD viewer)
-        item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.surface, RoundedCornerShape(2.dp))
-                    .border(1.dp, colors.line, RoundedCornerShape(2.dp))
-                    .tuiCornerBrackets(colors.ink)
-            ) {
-                Column {
-                    if (!anime.banner.isNullOrBlank()) {
-                        if (!dataSaverActive) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(110.dp)
-                            ) {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(context)
-                                        .data(anime.banner)
-                                        .size(720, 220)
-                                        .allowRgb565(true)
-                                        .crossfade(true)
-                                        .build(),
-                                    contentDescription = "$mainTitle banner",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
+            // 1. HERO + TITLE BLOCK
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.surface, RoundedCornerShape(2.dp))
+                        .border(1.dp, colors.line, RoundedCornerShape(2.dp))
+                        .tuiCornerBrackets(colors.ink)
+                ) {
+                    Column {
+                        if (!anime.banner.isNullOrBlank()) {
+                            if (!dataSaverActive) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(110.dp)
+                                ) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(context)
+                                            .data(anime.banner)
+                                            .size(720, 220)
+                                            .allowRgb565(true)
+                                            .crossfade(true)
+                                            .build(),
+                                        contentDescription = "$mainTitle banner",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(colors.bg.copy(alpha = 0.42f))
+                                    )
+                                }
+                            } else {
+                                val tintBg = parseHexColorOrNull(anime.poster.color)?.copy(alpha = 0.25f) ?: colors.surface2
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(34.dp)
+                                        .background(tintBg)
+                                        .padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    Text(
+                                        text = "BANNER SKIPPED // DATA SAVER",
+                                        style = type.microLabel,
+                                        color = colors.inkDim
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box {
+                                TuiPosterImage(
+                                    poster = anime.poster,
+                                    targetWidthDp = 106,
+                                    allowExtraLarge = false,
+                                    isPinnedOffline = entry != null,
+                                    title = mainTitle,
+                                    coverColorHex = anime.poster.color,
+                                    modifier = Modifier
+                                        .width(106.dp)
+                                        .aspectRatio(0.71f)
+                                        .tuiCornerBrackets(colors.accent, armLength = 6.dp)
+                                        .clickable { fullPosterOpen = true }
                                 )
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(colors.bg.copy(alpha = 0.42f))
-                                )
-                            }
-                        } else {
-                            val tintBg = parseHexColorOrNull(anime.poster.color)?.copy(alpha = 0.25f) ?: colors.surface2
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(34.dp)
-                                    .background(tintBg)
-                                    .padding(horizontal = 12.dp),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                Text(
-                                    text = "BANNER SKIPPED // DATA SAVER",
-                                    style = type.microLabel,
-                                    color = colors.inkDim
-                                )
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box {
-                            TuiPosterImage(
-                                poster = anime.poster,
-                                targetWidthDp = 106,
-                                allowExtraLarge = false,
-                                isPinnedOffline = entry != null,
-                                title = mainTitle,
-                                coverColorHex = anime.poster.color,
-                                modifier = Modifier
-                                    .width(106.dp)
-                                    .aspectRatio(0.71f)
-                                    .tuiCornerBrackets(colors.accent, armLength = 6.dp)
-                                    .clickable { fullPosterOpen = true }
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(4.dp)
-                                    .background(colors.bg.copy(alpha = 0.88f), RoundedCornerShape(1.dp))
-                                    .border(1.dp, colors.line, RoundedCornerShape(1.dp))
-                                    .padding(horizontal = 4.dp, vertical = 1.dp)
-                            ) {
-                                Text(text = "HD ⛶", style = type.microLabel, color = colors.ink)
-                            }
-                        }
-
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            val isAiring = anime.status.equals("AIRING", true)
-                            Box(
-                                modifier = Modifier
-                                    .background(
-                                        if (isAiring) colors.accent else colors.surface2,
-                                        RoundedCornerShape(1.dp)
-                                    )
-                                    .border(1.dp, colors.line, RoundedCornerShape(1.dp))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = if (isAiring) "● AIRING" else (anime.status ?: "UNKNOWN"),
-                                    style = type.microLabel,
-                                    color = if (isAiring) colors.onAccent else colors.ink
-                                )
-                            }
-
-                            Text(
-                                text = mainTitle,
-                                style = type.h1,
-                                color = colors.ink
-                            )
-
-                            if (!altTitle.isNullOrBlank()) {
-                                Text(
-                                    text = altTitle,
-                                    style = type.microLabel,
-                                    color = colors.inkDim,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            if (!anime.title.native.isNullOrBlank()) {
-                                Text(
-                                    text = anime.title.native,
-                                    style = type.nativeTitle,
-                                    color = colors.inkDim
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. PRIMARY ACTIONS ROW
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                TuiBtn(
-                    label = if (entry != null) "${entry!!.status.label} ▾" else "+ ADD TO LIST",
-                    onClick = { statusSheetOpen = true },
-                    variant = if (entry != null) TuiBtnVariant.SOLID else TuiBtnVariant.ACCENT,
-                    modifier = Modifier.weight(1f)
-                )
-                TuiBtn(
-                    label = if (entry?.isFavorite == true) "♥ FAV" else "♡ FAV",
-                    onClick = { appViewModel.toggleFavorite(anime) },
-                    variant = if (entry?.isFavorite == true) TuiBtnVariant.ACCENT else TuiBtnVariant.OUTLINE
-                )
-                if (!anime.trailerUrl.isNullOrBlank()) {
-                    TuiBtn(
-                        label = "▶ TRAILER",
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(anime.trailerUrl)))
-                            }
-                        },
-                        variant = TuiBtnVariant.OUTLINE
-                    )
-                }
-            }
-        }
-
-        // 3. SCORE PANEL + LAZY CROSS-SOURCE SCORES
-        item {
-            TuiPanel(title = "SCORE // CROSS-SOURCE INDEX") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    val safeScore = anime.score?.takeIf { !it.isNaN() }
-                    Text(
-                        text = safeScore?.let { String.format(Locale.US, "%.1f", it) } ?: "—",
-                        style = type.display,
-                        color = colors.ink
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        TuiSegBar(
-                            value = (safeScore ?: 0.0).toFloat(),
-                            max = 10f,
-                            segments = 10,
-                            segmentHeight = 10.dp
-                        )
-                        val nf = NumberFormat.getIntegerInstance()
-                        Text(
-                            text = "RANK #${anime.rank ?: "—"} / POP #${anime.popularity ?: "—"} / FAV ${anime.favorites?.let { nf.format(it) } ?: "—"}",
-                            style = type.microLabel,
-                            color = colors.inkDim
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(10.dp))
-                TuiDottedDivider()
-                Spacer(Modifier.height(8.dp))
-
-                val cs = state.crossScores
-                if (!cs.requested && !cs.loading) {
-                    TuiBtn(
-                        label = "COMPARE SOURCES (AL / MAL / KT)",
-                        onClick = { detailViewModel.loadCrossSourceScores() },
-                        variant = TuiBtnVariant.OUTLINE,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CrossScoreRow("AL ", cs.anilistScore, cs.loading)
-                        CrossScoreRow("MAL", cs.malScore, cs.loading)
-                        CrossScoreRow("KT ", cs.kitsuScore, cs.loading)
-                    }
-                }
-            }
-        }
-
-        // 4. NEXT EPISODE COUNTDOWN
-        anime.nextEpisode?.let { nextEp ->
-            item {
-                val diff = nextEp.airingAtSeconds - (System.currentTimeMillis() / 1000L)
-                val days = (diff / 86400).coerceAtLeast(0)
-                val hrs = ((diff % 86400) / 3600).coerceAtLeast(0)
-                val mins = ((diff % 3600) / 60).coerceAtLeast(0)
-                val dateFmt = SimpleDateFormat("EEE HH:mm", Locale.getDefault())
-                    .format(Date(nextEp.airingAtSeconds * 1000L)).uppercase()
-
-                TuiPanel(title = "NEXT AIRING EPISODE") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "EP ${nextEp.episode.toString().padStart(2, '0')} // IN ${days}d ${hrs}h ${mins}m",
-                                style = type.h2,
-                                color = colors.accent
-                            )
-                            Text(
-                                text = "LOCAL AIRING: $dateFmt",
-                                style = type.microLabel,
-                                color = colors.inkDim
-                            )
-                        }
-                        TuiBtn(
-                            label = "⏰ REMIND",
-                            onClick = {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    val granted = ContextCompat.checkSelfPermission(
-                                        context,
-                                        Manifest.permission.POST_NOTIFICATIONS
-                                    ) == PackageManager.PERMISSION_GRANTED
-                                    if (granted) {
-                                        ReminderScheduler.scheduleLocalNotification(
-                                            context, mainTitle, nextEp.episode, nextEp.airingAtSeconds
-                                        )
-                                        appViewModel.showToast("REMINDER SET FOR EP ${nextEp.episode}")
-                                    } else {
-                                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    }
-                                } else {
-                                    ReminderScheduler.scheduleLocalNotification(
-                                        context, mainTitle, nextEp.episode, nextEp.airingAtSeconds
-                                    )
-                                    appViewModel.showToast("REMINDER SET FOR EP ${nextEp.episode}")
+                                        .align(Alignment.BottomEnd)
+                                        .padding(4.dp)
+                                        .background(colors.bg.copy(alpha = 0.88f), RoundedCornerShape(1.dp))
+                                        .border(1.dp, colors.line, RoundedCornerShape(1.dp))
+                                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                                ) {
+                                    Text(text = "HD ⛶", style = type.microLabel, color = colors.ink)
                                 }
-                            },
-                            variant = TuiBtnVariant.OUTLINE
-                        )
-                    }
-                }
-            }
-        }
+                            }
 
-        // 5. MY ENTRY (EDITABLE LIBRARY PANEL)
-        entry?.let { libEntry ->
-            item {
-                MyEntryEditorPanel(
-                    entry = libEntry,
-                    onOpenStatusPicker = { statusSheetOpen = true },
-                    onStepEpisode = { delta -> appViewModel.incrementEpisode(libEntry.uid, delta) },
-                    onSetScore = { score -> appViewModel.updateScore(libEntry.uid, score) },
-                    onUpdateFields = { updated ->
-                        detailViewModel.updateEntry({ updated }, recordActivity = false)
-                    },
-                    onRequestRemove = { removeConfirmOpen = true }
-                )
-            }
-        }
-
-        // 6. INFO TABLE
-        item {
-            TuiPanel(title = "SPECIFICATIONS") {
-                TuiKVTable(
-                    rows = listOf(
-                        "FORMAT" to (anime.format ?: "—"),
-                        "EPISODES" to (anime.episodes?.toString() ?: "—"),
-                        "DURATION" to (anime.durationMin?.let { "$it MIN" } ?: "—"),
-                        "STATUS" to (anime.status ?: "—"),
-                        "AIRED" to listOfNotNull(anime.startDate, anime.endDate).joinToString(" → ").ifBlank { "—" },
-                        "SEASON" to listOfNotNull(anime.season, anime.year?.toString()).joinToString(" ").ifBlank { "—" },
-                        "STUDIO" to anime.studios.joinToString(", ").ifBlank { "—" },
-                        "SOURCE" to anime.source.displayName,
-                        "RATING" to (anime.ageRating ?: "—")
-                    )
-                )
-            }
-        }
-
-        // 7. SYNOPSIS
-        if (!anime.synopsis.isNullOrBlank()) {
-            item {
-                TuiPanel(title = "SYNOPSIS") {
-                    Text(
-                        text = anime.synopsis,
-                        style = type.body,
-                        color = colors.ink,
-                        maxLines = if (synopsisExpanded) Int.MAX_VALUE else 6,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = if (synopsisExpanded) "[ LESS ▴ ]" else "[ MORE ▾ ]",
-                        style = type.microLabel,
-                        color = colors.accent,
-                        modifier = Modifier.clickable { synopsisExpanded = !synopsisExpanded }
-                    )
-                }
-            }
-        }
-
-        // 8. GENRES
-        if (anime.genres.isNotEmpty()) {
-            item {
-                TuiPanel(title = "GENRES") {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        anime.genres.forEach { g ->
-                            TuiChip(label = g, onClick = { appViewModel.navigateToFindWithGenre(g) })
-                        }
-                    }
-                }
-            }
-        }
-
-        // 9. LAZY EPISODES SECTION (for Jikan & Kitsu)
-        if (anime.source == AnimeSource.JIKAN || anime.source == AnimeSource.KITSU || anime.episodeList.isNotEmpty()) {
-            item {
-                LazySectionWrapper(
-                    title = "EPISODES (${anime.episodeList.size})",
-                    section = DetailSection.EPISODES,
-                    isLoaded = DetailSection.EPISODES in state.loadedSections,
-                    isLoading = DetailSection.EPISODES in state.loadingSections,
-                    error = state.sectionErrors[DetailSection.EPISODES],
-                    hasData = anime.episodeList.isNotEmpty(),
-                    emptyNote = "NO EPISODE LIST AVAILABLE.",
-                    dataSaverActive = dataSaverActive,
-                    onRequestLoad = { force -> detailViewModel.loadSection(DetailSection.EPISODES, force) }
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val watchedSet = entry?.watchedEpisodes ?: emptySet()
-                        val watchedCount = entry?.episodesWatched ?: 0
-                        anime.episodeList.take(50).forEach { ep ->
-                            val isChecked = ep.number in watchedSet || ep.number <= watchedCount
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(colors.bg, RoundedCornerShape(2.dp))
-                                    .border(1.dp, colors.line, RoundedCornerShape(2.dp))
-                                    .clickable { detailViewModel.toggleEpisodeWatched(ep.number) }
-                                    .padding(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
+                                val isAiring = anime.status.equals("AIRING", true)
+                                Box(
+                                    modifier = Modifier
+                                        .background(
+                                            if (isAiring) colors.accent else colors.surface2,
+                                            RoundedCornerShape(1.dp)
+                                        )
+                                        .border(1.dp, colors.line, RoundedCornerShape(1.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = if (isAiring) "● AIRING" else TuiFormatters.formatStatus(anime.status),
+                                        style = type.microLabel,
+                                        color = if (isAiring) colors.onAccent else colors.ink
+                                    )
+                                }
+
                                 Text(
-                                    text = if (isChecked) "[x]" else "[ ]",
-                                    style = type.bodyCompact,
-                                    color = if (isChecked) colors.accent else colors.inkDim
-                                )
-                                Text(
-                                    text = "EP ${ep.number.toString().padStart(2, '0')}",
-                                    style = type.microLabel,
+                                    text = mainTitle,
+                                    style = type.h1,
                                     color = colors.ink
                                 )
-                                Text(
-                                    text = ep.title ?: "Untitled",
-                                    style = type.bodyCompact,
-                                    color = colors.ink,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (!ep.airDate.isNullOrBlank()) {
+
+                                if (!altTitle.isNullOrBlank()) {
                                     Text(
-                                        text = ep.airDate,
+                                        text = altTitle,
                                         style = type.microLabel,
+                                        color = colors.inkDim,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                if (!anime.title.native.isNullOrBlank()) {
+                                    Text(
+                                        text = anime.title.native,
+                                        style = type.nativeTitle,
                                         color = colors.inkDim
                                     )
                                 }
@@ -606,218 +372,477 @@ fun DetailScreen(
                     }
                 }
             }
-        }
 
-        // 10. LAZY CHARACTERS & VOICE ACTORS
-        item {
-            LazySectionWrapper(
-                title = "CHARACTERS & VOICE ACTORS",
-                section = DetailSection.CHARACTERS,
-                isLoaded = DetailSection.CHARACTERS in state.loadedSections,
-                isLoading = DetailSection.CHARACTERS in state.loadingSections,
-                error = state.sectionErrors[DetailSection.CHARACTERS],
-                hasData = anime.characters.isNotEmpty(),
-                emptyNote = "NO CHARACTER CREDITS LISTED.",
-                dataSaverActive = dataSaverActive,
-                onRequestLoad = { force -> detailViewModel.loadSection(DetailSection.CHARACTERS, force) }
-            ) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(anime.characters) { ch ->
-                        Column(
-                            modifier = Modifier
-                                .width(116.dp)
-                                .background(colors.bg, RoundedCornerShape(2.dp))
-                                .border(1.dp, colors.line, RoundedCornerShape(2.dp))
-                                .padding(8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(ch.imageUrl)
-                                    .size(112, 112)
-                                    .allowRgb565(true)
-                                    .build(),
-                                contentDescription = ch.name,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(CircleShape)
-                                    .border(1.5.dp, colors.ink, CircleShape)
-                            )
-                            Text(
-                                text = ch.name,
-                                style = type.bodyCompact,
-                                color = colors.ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = ch.role,
-                                style = type.microLabel,
-                                color = colors.accent,
-                                maxLines = 1
-                            )
-                            if (!ch.voiceActorName.isNullOrBlank()) {
+            // Sticky Tab Bar: OVERVIEW | EPISODES | CAST | STATS | RELATED
+            stickyHeader {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.bg)
+                        .padding(vertical = 2.dp)
+                ) {
+                    TuiTabs(
+                        tabs = listOf("OVERVIEW", "EPISODES", "CAST", "STATS", "RELATED"),
+                        selectedIndex = selectedTab,
+                        onSelect = { selectedTab = it },
+                        showKeyHints = false
+                    )
+                }
+            }
+
+            when (selectedTab) {
+                0 -> {
+                    // SCORE PANEL + LAZY CROSS-SOURCE SCORES
+                    item {
+                        TuiPanel(title = "SCORE // CROSS-SOURCE INDEX") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                val safeScore = anime.score?.takeIf { !it.isNaN() }
                                 Text(
-                                    text = "CV: ${ch.voiceActorName}",
-                                    style = type.microLabel,
-                                    color = colors.inkDim,
-                                    maxLines = 1,
+                                    text = safeScore?.let { String.format(Locale.US, "%.1f", it) } ?: "—",
+                                    style = type.display,
+                                    color = colors.ink
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    TuiSegBar(
+                                        value = (safeScore ?: 0.0).toFloat(),
+                                        max = 10f,
+                                        segments = 10,
+                                        segmentHeight = 10.dp
+                                    )
+                                    val nf = NumberFormat.getIntegerInstance()
+                                    val rankPart = anime.rank?.let { "RANK #$it" }
+                                    val popPart = anime.popularity?.let { "POP #$it" }
+                                    val favPart = anime.favorites?.let { "FAV ${nf.format(it)}" }
+                                    val statsLine = listOfNotNull(rankPart, popPart, favPart).joinToString(" / ")
+                                    if (statsLine.isNotBlank()) {
+                                        Text(
+                                            text = statsLine,
+                                            style = type.microLabel,
+                                            color = colors.inkDim
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.height(10.dp))
+                            TuiDottedDivider()
+                            Spacer(Modifier.height(8.dp))
+
+                            val cs = state.crossScores
+                            if (!cs.requested && !cs.loading) {
+                                TuiBtn(
+                                    label = "COMPARE SOURCES (AL / MAL / KT)",
+                                    onClick = { detailViewModel.loadCrossSourceScores() },
+                                    variant = TuiBtnVariant.OUTLINE,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    CrossScoreRow("AL ", cs.anilistScore, cs.loading)
+                                    CrossScoreRow("MAL", cs.malScore, cs.loading)
+                                    CrossScoreRow("KT ", cs.kitsuScore, cs.loading)
+                                }
+                            }
+                        }
+                    }
+
+                    // NEXT EPISODE COUNTDOWN
+                    anime.nextEpisode?.let { nextEp ->
+                        item {
+                            val diff = nextEp.airingAtSeconds - (System.currentTimeMillis() / 1000L)
+                            val days = (diff / 86400).coerceAtLeast(0)
+                            val hrs = ((diff % 86400) / 3600).coerceAtLeast(0)
+                            val mins = ((diff % 3600) / 60).coerceAtLeast(0)
+                            val dateFmt = SimpleDateFormat("EEE HH:mm", Locale.getDefault())
+                                .format(Date(nextEp.airingAtSeconds * 1000L)).uppercase()
+
+                            TuiPanel(title = "NEXT AIRING EPISODE") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "EP ${nextEp.episode.toString().padStart(2, '0')} // IN ${days}d ${hrs}h ${mins}m",
+                                            style = type.h2,
+                                            color = colors.accentText
+                                        )
+                                        Text(
+                                            text = "LOCAL AIRING: $dateFmt",
+                                            style = type.microLabel,
+                                            color = colors.inkDim
+                                        )
+                                    }
+                                    TuiBtn(
+                                        label = "REMIND",
+                                        leadingIcon = { tint -> PixelIcon(PixelIconType.CLOCK, tint = tint, size = 12.dp) },
+                                        onClick = triggerRemind,
+                                        variant = TuiBtnVariant.OUTLINE
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // MY ENTRY EDITOR
+                    entry?.let { libEntry ->
+                        item {
+                            MyEntryEditorPanel(
+                                entry = libEntry,
+                                onOpenStatusPicker = { statusSheetOpen = true },
+                                onStepEpisode = { delta -> appViewModel.incrementEpisode(libEntry.uid, delta) },
+                                onSetScore = { score -> appViewModel.updateScore(libEntry.uid, score) },
+                                onUpdateFields = { updated ->
+                                    detailViewModel.updateEntry({ updated }, recordActivity = false)
+                                },
+                                onRequestRemove = { removeConfirmOpen = true }
+                            )
+                        }
+                    }
+
+                    // SPECIFICATIONS (omitting null/blank rows and redundant RANK/RATING)
+                    item {
+                        val airedStr = listOfNotNull(anime.startDate, anime.endDate).joinToString(" → ")
+                        val seasonStr = listOfNotNull(anime.season, anime.year?.toString()).joinToString(" ")
+                        val studioStr = anime.studios.joinToString(", ")
+                        val producerStr = anime.producers.joinToString(", ")
+                        val licensedStr = anime.licensedBy.joinToString(", ")
+                        val synStr = anime.synonyms.take(3).joinToString(" · ")
+
+                        val rows = buildList {
+                            anime.format?.takeIf { it.isNotBlank() }?.let { add("FORMAT" to TuiFormatters.formatMediaType(it)) }
+                            anime.episodes?.let { add("EPISODES" to it.toString()) }
+                            anime.durationMin?.let { add("DURATION" to "$it MIN") }
+                            anime.status?.takeIf { it.isNotBlank() }?.let { add("STATUS" to TuiFormatters.formatStatus(it)) }
+                            if (airedStr.isNotBlank()) add("AIRED" to airedStr)
+                            if (seasonStr.isNotBlank()) add("SEASON" to seasonStr)
+                            if (studioStr.isNotBlank()) add("STUDIO" to studioStr)
+                            if (producerStr.isNotBlank()) add("PRODUCERS" to producerStr)
+                            anime.sourceMaterial?.takeIf { it.isNotBlank() }?.let { add("SOURCE MATERIAL" to TuiFormatters.formatSourceMaterial(it)) }
+                            anime.countryOfOrigin?.takeIf { it.isNotBlank() }?.let { add("COUNTRY" to it) }
+                            if (licensedStr.isNotBlank()) add("LICENSED BY" to licensedStr)
+                            if (synStr.isNotBlank()) add("SYNONYMS" to synStr)
+                            add("API SOURCE" to anime.source.displayName)
+                        }
+
+                        TuiPanel(title = "SPECIFICATIONS") {
+                            TuiKVTable(
+                                rows = rows,
+                                onRowClick = { key, _ ->
+                                    if (key == "STUDIO" && anime.studios.isNotEmpty()) {
+                                        appViewModel.navigateToFindWithStudio(anime.studios.first())
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    // SYNOPSIS
+                    if (!anime.synopsis.isNullOrBlank()) {
+                        item {
+                            TuiPanel(title = "SYNOPSIS") {
+                                Text(
+                                    text = anime.synopsis,
+                                    style = type.body,
+                                    color = colors.ink,
+                                    maxLines = if (synopsisExpanded) Int.MAX_VALUE else 6,
                                     overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = if (synopsisExpanded) "[ LESS ▴ ]" else "[ MORE ▾ ]",
+                                    style = type.microLabel,
+                                    color = colors.accentText,
+                                    modifier = Modifier.clickable { synopsisExpanded = !synopsisExpanded }
                                 )
                             }
                         }
                     }
-                }
-            }
-        }
 
-        // 11. LAZY RELATIONS & RECOMMENDATIONS
-        if (anime.source != AnimeSource.KITSU || anime.relations.isNotEmpty() || anime.recommendations.isNotEmpty()) {
-            item {
-                LazySectionWrapper(
-                    title = "RELATIONS & RECOMMENDATIONS",
-                    section = DetailSection.RELATIONS_RECS,
-                    isLoaded = DetailSection.RELATIONS_RECS in state.loadedSections,
-                    isLoading = DetailSection.RELATIONS_RECS in state.loadingSections,
-                    error = state.sectionErrors[DetailSection.RELATIONS_RECS],
-                    hasData = anime.relations.isNotEmpty() || anime.recommendations.isNotEmpty(),
-                    emptyNote = "NO RELATED TITLES LISTED.",
-                    dataSaverActive = dataSaverActive,
-                    onRequestLoad = { force -> detailViewModel.loadSection(DetailSection.RELATIONS_RECS, force) }
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (anime.relations.isNotEmpty()) {
-                            Text(text = "RELATIONS", style = type.microLabel, color = colors.inkDim)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(anime.relations) { rel ->
-                                    Column(
-                                        modifier = Modifier
-                                            .width(124.dp)
-                                            .background(colors.bg, RoundedCornerShape(2.dp))
-                                            .border(1.dp, colors.line, RoundedCornerShape(2.dp))
-                                            .clickable { appViewModel.navigateToDetail(rel.source, rel.id) }
-                                            .padding(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
+                    // GENRES
+                    if (anime.genres.isNotEmpty()) {
+                        item {
+                            TuiPanel(title = "GENRES") {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    anime.genres.forEach { g ->
+                                        TuiChip(label = g, onClick = { appViewModel.navigateToFindWithGenre(g) })
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // TAGS WITH SPOILER TOGGLE
+                    if (anime.tags.isNotEmpty()) {
+                        val visibleTags = anime.tags.filter { showSpoilerTags || !it.isMediaSpoiler }.take(20)
+                        val spoilerCount = anime.tags.count { it.isMediaSpoiler }
+                        item {
+                            TuiPanel(
+                                title = "TAGS (${visibleTags.size})",
+                                trailingHeader = if (spoilerCount > 0) {
+                                    {
                                         Text(
-                                            text = rel.relationType,
+                                            text = if (showSpoilerTags) "[ SPOILERS: SHOW ]" else "[ SPOILERS: HIDE ($spoilerCount) ]",
                                             style = type.microLabel,
-                                            color = colors.accent,
-                                            maxLines = 1
+                                            color = colors.accentText,
+                                            modifier = Modifier.clickable { showSpoilerTags = !showSpoilerTags }
                                         )
-                                        TuiPosterImage(
-                                            url = rel.coverUrl,
-                                            targetWidthDp = 124,
-                                            title = rel.title,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .aspectRatio(0.75f)
-                                        )
-                                        Text(
-                                            text = rel.title,
-                                            style = type.bodyCompact,
-                                            color = colors.ink,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                    }
+                                } else null
+                            ) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    visibleTags.forEach { tag ->
+                                        val label = if (tag.rank > 0) "${tag.name} ${tag.rank}%" else tag.name
+                                        TuiChip(label = label, selected = tag.isMediaSpoiler)
                                     }
                                 }
                             }
                         }
+                    }
 
-                        if (anime.recommendations.isNotEmpty()) {
-                            Text(text = "RECOMMENDATIONS", style = type.microLabel, color = colors.inkDim)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(anime.recommendations) { rec ->
-                                    Column(
-                                        modifier = Modifier
-                                            .width(124.dp)
-                                            .background(colors.bg, RoundedCornerShape(2.dp))
-                                            .border(1.dp, colors.line, RoundedCornerShape(2.dp))
-                                            .clickable { appViewModel.navigateToDetail(rec.source, rec.id) }
-                                            .padding(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    // STREAMING / WATCH ON + OTHER EXTERNAL LINKS
+                    if (anime.externalLinks.isNotEmpty()) {
+                        val streaming = anime.externalLinks.filter { link ->
+                            STREAMING_SITES.any { s -> link.site.lowercase().contains(s) }
+                        }
+                        val otherLinks = anime.externalLinks.filterNot { it in streaming }
+
+                        if (streaming.isNotEmpty()) {
+                            item {
+                                TuiPanel(title = "STREAMING / WATCH ON") {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        TuiPosterImage(
-                                            url = rec.coverUrl,
-                                            targetWidthDp = 124,
-                                            title = rec.title,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .aspectRatio(0.75f)
-                                        )
-                                        Text(
-                                            text = rec.title,
-                                            style = type.bodyCompact,
-                                            color = colors.ink,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        streaming.forEach { link ->
+                                            TuiBtn(
+                                                label = link.site,
+                                                minHeight = 36.dp,
+                                                variant = TuiBtnVariant.SOLID,
+                                                onClick = {
+                                                    runCatching {
+                                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.url)))
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (otherLinks.isNotEmpty()) {
+                            item {
+                                TuiPanel(title = "EXTERNAL LINKS") {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        otherLinks.forEach { link ->
+                                            TuiBtn(
+                                                label = link.site,
+                                                minHeight = 36.dp,
+                                                variant = TuiBtnVariant.OUTLINE,
+                                                onClick = {
+                                                    runCatching {
+                                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.url)))
+                                                    }
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
-            }
-        }
 
-        // 12. PICTURES GALLERY (Jikan, skipped unless loaded on tap in Data Saver)
-        if (anime.source == AnimeSource.JIKAN || anime.pictures.isNotEmpty()) {
-            item {
-                LazySectionWrapper(
-                    title = "PICTURES GALLERY",
-                    section = DetailSection.PICTURES,
-                    isLoaded = DetailSection.PICTURES in state.loadedSections,
-                    isLoading = DetailSection.PICTURES in state.loadingSections,
-                    error = state.sectionErrors[DetailSection.PICTURES],
-                    hasData = anime.pictures.isNotEmpty(),
-                    emptyNote = "NO EXTRA PICTURES AVAILABLE.",
-                    dataSaverActive = dataSaverActive,
-                    onRequestLoad = { force -> detailViewModel.loadSection(DetailSection.PICTURES, force) }
-                ) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(anime.pictures) { picUrl ->
-                            TuiPosterImage(
-                                url = picUrl,
-                                targetWidthDp = 96,
-                                title = mainTitle,
-                                modifier = Modifier.size(width = 96.dp, height = 132.dp)
-                            )
-                        }
+                1 -> {
+                    item {
+                        DetailEpisodesTab(
+                            anime = anime,
+                            entry = entry,
+                            state = state,
+                            dataSaverActive = dataSaverActive,
+                            onRequestLoad = { force -> detailViewModel.loadSection(DetailSection.EPISODES, force) },
+                            onToggleEpisode = { epNum -> detailViewModel.toggleEpisodeWatched(epNum) },
+                            onMarkUpTo = { epNum -> detailViewModel.markEpisodesUpTo(epNum) }
+                        )
+                    }
+                }
+
+                2 -> {
+                    item {
+                        DetailCastTab(
+                            anime = anime,
+                            state = state,
+                            dataSaverActive = dataSaverActive,
+                            onRequestLoad = { force -> detailViewModel.loadSection(DetailSection.CHARACTERS, force) }
+                        )
+                    }
+                }
+
+                3 -> {
+                    item {
+                        DetailStatsTab(
+                            anime = anime,
+                            state = state,
+                            dataSaverActive = dataSaverActive,
+                            onRequestStats = { force -> detailViewModel.loadSection(DetailSection.STATS, force) },
+                            onRequestThemes = { force -> detailViewModel.loadSection(DetailSection.THEMES, force) }
+                        )
+                    }
+                }
+
+                else -> {
+                    item {
+                        DetailRelatedTab(
+                            anime = anime,
+                            state = state,
+                            dataSaverActive = dataSaverActive,
+                            onRequestRelated = { force -> detailViewModel.loadSection(DetailSection.RELATIONS_RECS, force) },
+                            onRequestPictures = { force -> detailViewModel.loadSection(DetailSection.PICTURES, force) },
+                            onOpenAnime = { src, id -> appViewModel.navigateToDetail(src, id) }
+                        )
                     }
                 }
             }
         }
 
-        // 13. EXTERNAL LINKS
-        if (anime.externalLinks.isNotEmpty()) {
-            item {
-                TuiPanel(title = "EXTERNAL LINKS") {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        anime.externalLinks.forEach { link ->
-                            TuiBtn(
-                                label = link.site,
-                                onClick = {
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.url)))
-                                    }
-                                },
-                                variant = TuiBtnVariant.OUTLINE
-                            )
+        // STICKY BOTTOM ACTION BAR
+        state.anime?.let { anime ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.surface)
+                    .border(1.dp, colors.line)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TuiBtn(
+                    label = if (entry != null) "${entry!!.status.shortLabel} ▾" else "+ LIST",
+                    onClick = { statusSheetOpen = true },
+                    variant = if (entry != null) TuiBtnVariant.SOLID else TuiBtnVariant.ACCENT,
+                    minHeight = 40.dp,
+                    modifier = Modifier.weight(1f)
+                )
+                TuiBtn(
+                    label = "FAV",
+                    leadingIcon = { tint ->
+                        PixelIcon(
+                            type = if (entry?.isFavorite == true) PixelIconType.HEART_FILLED else PixelIconType.HEART,
+                            tint = tint,
+                            size = 13.dp
+                        )
+                    },
+                    onClick = { appViewModel.toggleFavorite(anime) },
+                    variant = if (entry?.isFavorite == true) TuiBtnVariant.ACCENT else TuiBtnVariant.OUTLINE,
+                    minHeight = 40.dp
+                )
+                if (!anime.trailerUrl.isNullOrBlank()) {
+                    TuiBtn(
+                        label = "▶",
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(anime.trailerUrl)))
+                            }
+                        },
+                        variant = TuiBtnVariant.OUTLINE,
+                        minHeight = 40.dp,
+                        contentDescription = "Watch trailer"
+                    )
+                }
+                if (anime.nextEpisode != null) {
+                    TuiBtn(
+                        label = "",
+                        leadingIcon = { tint -> PixelIcon(PixelIconType.CLOCK, tint = tint, size = 13.dp) },
+                        bracketed = false,
+                        onClick = triggerRemind,
+                        variant = TuiBtnVariant.OUTLINE,
+                        minHeight = 40.dp,
+                        contentDescription = "Set episode reminder"
+                    )
+                }
+                TuiBtn(
+                    label = "⇪",
+                    onClick = {
+                        val title = anime.title.preferred(settings.titleLanguage)
+                        val url = anime.externalLinks.firstOrNull()?.url ?: "https://anilist.co/anime/${anime.id}"
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            this.type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, "$title // $url")
                         }
+                        context.startActivity(Intent.createChooser(intent, "Share Anime"))
+                    },
+                    variant = TuiBtnVariant.OUTLINE,
+                    minHeight = 40.dp,
+                    contentDescription = "Share anime"
+                )
+            }
+        }
+    }
+
+    // CROSS-SOURCE SWITCHER SHEET
+    if (sourceSheetOpen && state.anime != null) {
+        val currentAnime = state.anime!!
+        TuiBottomSheet(title = "SWITCH METADATA SOURCE", onDismiss = { sourceSheetOpen = false }) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "View this exact title on another provider:",
+                    style = type.microLabel,
+                    color = colors.inkDim
+                )
+                AnimeSource.entries.forEach { targetSrc ->
+                    val active = currentAnime.source == targetSrc
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(if (active) colors.selBg else colors.bg, RoundedCornerShape(2.dp))
+                            .border(1.dp, if (active) colors.selBg else colors.line, RoundedCornerShape(2.dp))
+                            .clickable(enabled = !active) {
+                                sourceSheetOpen = false
+                                detailViewModel.switchDetailSource(
+                                    targetSource = targetSrc,
+                                    onNotFound = { msg -> appViewModel.showToast(msg) },
+                                    onResolved = { resSrc, resId -> detailViewModel.load(resSrc, resId) }
+                                )
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "[${targetSrc.shortCode}] ${targetSrc.displayName}",
+                            style = type.bodyCompact,
+                            color = if (active) colors.selFg else colors.ink
+                        )
+                        Text(
+                            text = if (active) "CURRENT" else "OPEN →",
+                            style = type.microLabel,
+                            color = if (active) colors.selSub else colors.accentText
+                        )
                     }
                 }
             }
         }
     }
 
-    // FULL-SCREEN HD POSTER VIEWER (only loads extraLarge/original on explicit tap)
+    // FULL-SCREEN HD POSTER VIEWER
     if (fullPosterOpen && state.anime != null) {
         val a = state.anime!!
         Dialog(
@@ -868,10 +893,11 @@ fun DetailScreen(
 
     if (statusSheetOpen && state.anime != null) {
         val a = state.anime!!
-        com.example.ui.components.QuickAddStatusSheet(
+        QuickAddStatusSheet(
             anime = a,
             existingEntry = entry,
             onSelectStatus = { st -> appViewModel.addOrUpdateStatus(a, st) },
+            onSetScore = { score -> appViewModel.updateScore(a.uid, score) },
             onRemove = { appViewModel.removeFromLibrary(a.uid) },
             onOpenDetail = {},
             onDismiss = { statusSheetOpen = false }
@@ -904,49 +930,6 @@ fun DetailScreen(
                     modifier = Modifier.weight(1f)
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun LazySectionWrapper(
-    title: String,
-    section: DetailSection,
-    isLoaded: Boolean,
-    isLoading: Boolean,
-    error: String?,
-    hasData: Boolean,
-    emptyNote: String,
-    dataSaverActive: Boolean,
-    onRequestLoad: (Boolean) -> Unit,
-    content: @Composable () -> Unit
-) {
-    val type = TuiTheme.type
-    val colors = TuiTheme.colors
-
-    if (!isLoaded && !isLoading && error == null && !hasData && !dataSaverActive) {
-        // Trigger lazy load when this LazyColumn item composes near the viewport
-        LaunchedEffect(section) {
-            onRequestLoad(false)
-        }
-    }
-
-    TuiPanel(title = title) {
-        when {
-            error != null -> TuiSafeErrorCard(
-                panelTitle = title,
-                message = error,
-                onRetry = { onRequestLoad(true) }
-            )
-            isLoading -> TuiSkeletonBlock(height = 92.dp)
-            !isLoaded && !hasData -> TuiBtn(
-                label = if (dataSaverActive) "LOAD $title (DATA SAVER)" else "LOAD $title",
-                onClick = { onRequestLoad(false) },
-                variant = TuiBtnVariant.OUTLINE,
-                modifier = Modifier.fillMaxWidth()
-            )
-            !hasData -> Text(text = emptyNote, style = type.microLabel, color = colors.inkDim)
-            else -> content()
         }
     }
 }
@@ -1037,7 +1020,7 @@ private fun MyEntryEditorPanel(
                     Text(
                         text = if (entry.userScore > 0) "${entry.userScore} / 10" else "UNRATED",
                         style = type.microLabel,
-                        color = colors.accent
+                        color = colors.accentText
                     )
                 }
                 TuiSegBar(

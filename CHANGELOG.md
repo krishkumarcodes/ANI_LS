@@ -5,7 +5,19 @@ Every release produces a preserved, versioned APK under [`apk/`](./apk) and on [
 
 ---
 
-## [1.0.2] — 2026-12-09 `[STABLE]`
+## [1.0.3] — 2026-12-10 `[STABLE]`
+**Artifact:** `apk/ANI_LS-v1.0.3-stable.apk` (`versionCode: 4`, `21M`, SHA-256: `dc9c4bc3ea874f8b5e6144cadc630048f5b01e81eef18c965db2a6ecdc0297d8`)
+
+### Added, Refined & Verified
+- **8 Terminal Palettes & WCAG 2.1 AA Contrast:** Expanded palettes from 3 to 8 (`PAPER`, `INK`, `BLUEPRINT`, `PHOSPHOR`, `AMBER`, `SLATE`, `SAKURA`, `CONCRETE` + `SYSTEM`), added semantic selected/inverted tokens (`selBg`, `selFg`, `selSub`, `accentText`, `onAccent`) and bordered theme swatches, and enforced automated WCAG 2.1 AA (`>= 4.5:1`) contrast tests across every theme.
+- **Personal Operator Home Dashboard:** Added first-run operator onboarding, 8×8 procedural + 12 preset pixel avatars, `Doto Black` + 5 selectable display name fonts (`Pixelify Sans`, `Tiny5`, `Silkscreen`, `Jersey 10`, `Sixtyfour`), `RankSystem` LV/XP telemetry, tappable 2×3 library tiles, 7-day episode sparkline + streak strip, deduped Airing Today (`NOW` split + `[ + LIST ]`), and 15 configurable/collapsible Home sections.
+- **Tri-State Search & Discovery (`FND`):** Added full source genre/tag catalog (`[ MORE ▾ ]`), tri-state `include / exclude (−) / clear` filters, year range & 0.5-step min score, saved filter presets (up to 10), debounced live result-count preview (`[ APPLY (N) ]`), 2/3-column grid toggle, and dismissible active filter chips.
+- **Detail, List, Calendar, Stats & CLI (`>_`):** Unified global top-bar source health indicator (`AL● MAL◐ KT○`), sticky 5-tab Detail screen (`OVERVIEW | EPISODES | CAST | STATS | RELATED`) with cross-source switcher & `[ ≤ MARK ]` episodes, List auto-scrolling tabs + `PLAN → WATCHING` promotion on `+1` + sortable sticky table, Calendar synced with header source, interactive drill-down Stats sheets + 7×12 square heatmap, and IME-docked `>_` terminal with scrollable log + 20-command history.
+- **Safety & Hygiene:** Defaulted `SHOW ADULT CONTENT (18+)` to OFF with confirmation gate and DataStore migration for legacy installs; replaced raw emojis with crisp Canvas pixel icons (`PixelIcons.kt`) and standardized `TuiFormatters`. See [`UI_AUDIT.md`](./UI_AUDIT.md).
+
+---
+
+## [1.0.2] — 2026-12-09 `[ARCHIVED]`
 **Artifact:** `apk/ANI_LS-v1.0.2-stable.apk` (`versionCode: 3`, `20M`, SHA-256: `0e5cb8c8f4e7fac84508c7aaf942bbadbefd9b6dd9561954f8c31771a91cfb28`)
 
 ### Optimized, Hardened & Added

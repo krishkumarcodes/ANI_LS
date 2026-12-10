@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AnimeSource
+import com.example.data.model.SourceStatus
 import com.example.ui.theme.TuiTheme
 import com.example.ui.viewmodel.BootState
 
@@ -38,6 +39,7 @@ fun SplashBootOverlay(
     val ink = Color(0xFFE7E4DA)
     val dim = Color(0xFF8A877C)
     val ok = Color(0xFF7DB58A)
+    val warn = Color(0xFFE0B45A)
     val err = Color(0xFFD9695F)
     val accent = Color(0xFFD2461C)
 
@@ -83,16 +85,19 @@ fun SplashBootOverlay(
                         AnimeSource.JIKAN to "JIKAN / MAL REST",
                         AnimeSource.KITSU to "KITSU JSON:API"
                     ).forEach { (src, label) ->
-                        val status = bootState.sourceStatus[src]
+                        val health = bootState.sourceStatus[src]
+                        val status = health?.status ?: SourceStatus.CHECKING
                         val tag = when (status) {
-                            null -> "[....]"
-                            true -> "[OK]"
-                            false -> "[FAIL]"
+                            SourceStatus.CHECKING -> "[....]"
+                            SourceStatus.OK -> "[OK]"
+                            SourceStatus.SLOW -> "[SLOW]"
+                            SourceStatus.DEGRADED, SourceStatus.DOWN -> "[FAIL]"
                         }
                         val tagColor = when (status) {
-                            null -> dim
-                            true -> ok
-                            false -> err
+                            SourceStatus.CHECKING -> dim
+                            SourceStatus.OK -> ok
+                            SourceStatus.SLOW -> warn
+                            SourceStatus.DEGRADED, SourceStatus.DOWN -> err
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),

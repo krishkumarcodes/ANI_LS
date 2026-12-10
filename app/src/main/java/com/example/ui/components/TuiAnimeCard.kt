@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,7 +37,9 @@ fun TuiAnimeGridCard(
     libraryEntry: LibraryEntry?,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compactColumns: Int = 2,
+    showMyScoreInsteadOfPublic: Boolean = false
 ) {
     val colors = TuiTheme.colors
     val type = TuiTheme.type
@@ -61,7 +65,7 @@ fun TuiAnimeGridCard(
         Box(modifier = Modifier.fillMaxWidth()) {
             TuiPosterImage(
                 poster = anime.poster,
-                targetWidthDp = 160,
+                targetWidthDp = if (compactColumns >= 3) 110 else 160,
                 isPinnedOffline = libraryEntry != null,
                 title = title,
                 coverColorHex = anime.poster.color,
@@ -70,13 +74,32 @@ fun TuiAnimeGridCard(
                     .fillMaxWidth()
                     .aspectRatio(0.71f)
             )
-            // Top-left score pill
-            if (anime.score != null && !anime.score.isNaN()) {
+            // Top-left score pill: in List mode, show MY ★ badge when rated; otherwise show public AVG score
+            if (showMyScoreInsteadOfPublic) {
+                if (libraryEntry != null && libraryEntry.userScore > 0) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(4.dp)
+                            .background(colors.selBg, RoundedCornerShape(1.dp))
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        PixelIcon(PixelIconType.STAR, tint = colors.selFg, size = 9.dp)
+                        Text(
+                            text = "${libraryEntry.userScore}",
+                            style = type.microLabel,
+                            color = colors.selFg
+                        )
+                    }
+                }
+            } else if (anime.score != null && !anime.score.isNaN()) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(4.dp)
-                        .background(colors.bg.copy(alpha = 0.92f), RoundedCornerShape(1.dp))
+                        .background(colors.bg.copy(alpha = 0.94f), RoundedCornerShape(1.dp))
                         .border(1.dp, colors.line, RoundedCornerShape(1.dp))
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 ) {
@@ -87,63 +110,105 @@ fun TuiAnimeGridCard(
                     )
                 }
             }
-            // Top-right status or library indicator
-            if (libraryEntry != null) {
+
+            // Top-right status: AIRING dot+AIR
+            if (anime.status?.contains("AIRING", ignoreCase = true) == true) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(4.dp)
-                        .background(colors.accent, RoundedCornerShape(1.dp))
-                        .padding(horizontal = 5.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = libraryEntry.status.shortLabel,
-                        style = type.microLabel,
-                        color = colors.onAccent
-                    )
-                }
-            } else if (anime.status?.contains("AIRING", ignoreCase = true) == true) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(4.dp)
-                        .background(colors.bg.copy(alpha = 0.9f), RoundedCornerShape(1.dp))
+                        .background(colors.bg.copy(alpha = 0.94f), RoundedCornerShape(1.dp))
                         .border(1.dp, colors.accent, RoundedCornerShape(1.dp))
                         .padding(horizontal = 4.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = "● AIR",
                         style = type.microLabel,
-                        color = colors.accent
+                        color = colors.accentText
+                    )
+                }
+            }
+
+            // Bottom-right "in my list" badge: ✓ + status initial/short
+            if (libraryEntry != null) {
+                val badgeText = if (showMyScoreInsteadOfPublic) {
+                    libraryEntry.status.shortLabel
+                } else {
+                    "✓ ${libraryEntry.status.shortLabel.take(1)}"
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(4.dp)
+                        .background(colors.accent, RoundedCornerShape(1.dp))
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = type.microLabel,
+                        color = colors.onAccent
                     )
                 }
             }
         }
 
         Column(
-            modifier = Modifier.padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            // Fixed 2-line title container so every card in a row aligns identically
             Text(
                 text = title,
                 style = type.bodyCompact,
                 color = colors.ink,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                minLines = 2
-            )
-            val meta = listOfNotNull(
-                anime.format?.uppercase(),
-                anime.year?.toString(),
-                anime.episodes?.let { "${it}EP" }
-            ).joinToString(" · ")
-            Text(
-                text = meta.ifBlank { anime.source.shortCode },
-                style = type.microLabel,
-                color = colors.inkDim,
-                maxLines = 1,
+                minLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+
+            if (showMyScoreInsteadOfPublic && libraryEntry != null) {
+                val tot = libraryEntry.totalEpisodes
+                val epLabel = "EP ${libraryEntry.episodesWatched.toString().padStart(2, '0')}/${tot?.toString()?.padStart(2, '0') ?: "?"}"
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = epLabel,
+                        style = type.microLabel,
+                        color = colors.ink,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = TuiFormatters.formatMediaType(libraryEntry.format),
+                        style = type.microLabel,
+                        color = colors.inkDim,
+                        maxLines = 1
+                    )
+                }
+                TuiSegBar(
+                    value = libraryEntry.episodesWatched.toFloat(),
+                    max = (tot ?: (libraryEntry.episodesWatched + 1)).coerceAtLeast(1).toFloat(),
+                    segments = 10,
+                    segmentHeight = 5.dp
+                )
+            } else {
+                val meta = listOfNotNull(
+                    anime.format?.let { TuiFormatters.formatMediaType(it) },
+                    anime.year?.toString(),
+                    TuiFormatters.formatEpisodes(anime.episodes)
+                ).joinToString(" · ")
+                Text(
+                    text = meta,
+                    style = type.microLabel,
+                    color = colors.inkDim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -185,7 +250,7 @@ fun TuiAnimeListRow(
             Text(
                 text = rankIndex.toString().padStart(2, '0'),
                 style = type.displayMedium,
-                color = if (rankIndex <= 3) colors.accent else colors.inkDim,
+                color = colors.accentText,
                 modifier = Modifier.width(38.dp)
             )
         }
@@ -205,16 +270,16 @@ fun TuiAnimeListRow(
                 text = title,
                 style = type.body,
                 color = colors.ink,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             val meta = listOfNotNull(
-                anime.format?.uppercase(),
+                anime.format?.let { TuiFormatters.formatMediaType(it) },
                 anime.year?.toString(),
-                anime.episodes?.let { "$it EPS" }
+                TuiFormatters.formatEpisodes(anime.episodes)
             ).joinToString(" · ")
             Text(
-                text = meta.ifBlank { anime.source.displayName },
+                text = meta,
                 style = type.microLabel,
                 color = colors.inkDim,
                 maxLines = 1
@@ -225,7 +290,7 @@ fun TuiAnimeListRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = String.format(Locale.US, "%.1f", anime.score),
+                        text = "AVG ${String.format(Locale.US, "%.1f", anime.score)}",
                         style = type.microLabel,
                         color = colors.ink
                     )
@@ -246,12 +311,32 @@ fun TuiAnimeListRow(
                     .padding(horizontal = 5.dp, vertical = 3.dp)
             ) {
                 Text(
-                    text = libraryEntry.status.shortLabel,
+                    text = "✓ ${libraryEntry.status.shortLabel}",
                     style = type.microLabel,
                     color = colors.onAccent
                 )
             }
         }
+    }
+}
+
+@Composable
+fun TuiAnimeTableHeader(modifier: Modifier = Modifier) {
+    val colors = TuiTheme.colors
+    val type = TuiTheme.type
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(colors.surface2)
+            .border(1.dp, colors.line)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("TITLE", style = type.microLabel, color = colors.inkDim, modifier = Modifier.weight(1f))
+        Text("FMT", style = type.microLabel, color = colors.inkDim, modifier = Modifier.width(56.dp))
+        Text("EP", style = type.microLabel, color = colors.inkDim, modifier = Modifier.width(44.dp))
+        Text("AVG", style = type.microLabel, color = colors.inkDim, modifier = Modifier.width(36.dp))
     }
 }
 
@@ -296,22 +381,25 @@ fun TuiAnimeTableRow(
             modifier = Modifier.weight(1f)
         )
         Text(
-            text = anime.format?.take(4)?.uppercase() ?: "—",
+            text = TuiFormatters.formatMediaType(anime.format),
             style = type.microLabel,
             color = colors.inkDim,
-            modifier = Modifier.width(38.dp)
+            maxLines = 1,
+            modifier = Modifier.width(56.dp)
         )
         Text(
-            text = anime.episodes?.toString()?.padStart(2, '0') ?: "??",
+            text = TuiFormatters.formatEpisodes(anime.episodes),
             style = type.microLabel,
             color = colors.inkDim,
-            modifier = Modifier.width(28.dp)
+            maxLines = 1,
+            modifier = Modifier.width(44.dp)
         )
         Text(
             text = anime.score?.takeIf { !it.isNaN() }?.let { String.format(Locale.US, "%.1f", it) } ?: "—",
             style = type.microLabel,
-            color = if (libraryEntry != null) colors.accent else colors.ink,
-            modifier = Modifier.width(32.dp)
+            color = if (libraryEntry != null) colors.accentText else colors.ink,
+            maxLines = 1,
+            modifier = Modifier.width(36.dp)
         )
     }
 }
