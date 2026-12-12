@@ -16,7 +16,7 @@
   <line x1="16" y1="48" x2="864" y2="48" stroke="#E7E4DA" stroke-opacity="0.2" stroke-dasharray="3 6"/>
   <text x="32" y="36" fill="#8A877C" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" letter-spacing="2">ANI_LS // TERMINAL ANIME INDEX</text>
   <rect x="752" y="23" width="96" height="18" rx="2" fill="#D2461C"/>
-  <text x="800" y="36" text-anchor="middle" fill="#F6F5F1" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="700" letter-spacing="1.2">v1.0.5 STABLE</text>
+  <text x="800" y="36" text-anchor="middle" fill="#F6F5F1" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="700" letter-spacing="1.2">v1.0.6 STABLE</text>
 
   <!-- Logo Tile -->
   <rect x="40" y="74" width="112" height="112" rx="24" fill="#0E0E0C" stroke="#E7E4DA" stroke-opacity="0.2" stroke-width="1.5"/>

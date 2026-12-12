@@ -609,7 +609,7 @@ private fun HomeSectionRenderer(
                 title = "CONTINUE WATCHING (${watchingList.size})",
                 collapsible = true,
                 expanded = expanded,
-                onExpandedChange = { homeViewModel.run { appViewModel.toggleHomeSectionCollapsed(config.id) } },
+                onExpandedChange = { appViewModel.toggleHomeSectionCollapsed(config.id) },
                 heroBrackets = true
             ) {
                 if (watchingList.isEmpty()) {
@@ -659,7 +659,7 @@ private fun HomeSectionRenderer(
                     )
                 }
             ) {
-                if (state.loading && state.airingToday.isEmpty()) {
+                if ((state.loading || state.airingLoading) && state.airingToday.isEmpty()) {
                     TuiSkeletonBlock(height = 68.dp)
                 } else if (state.airingToday.isEmpty()) {
                     Text(
@@ -755,8 +755,14 @@ private fun HomeSectionRenderer(
                     )
                 }
             ) {
-                if (state.loading && state.seasonal.isEmpty()) {
+                if ((state.loading || state.seasonalLoading) && state.seasonal.isEmpty()) {
                     TuiSkeletonBlock(height = 180.dp)
+                } else if (state.seasonal.isEmpty()) {
+                    HomeSectionEmptyOrRetry(
+                        message = state.seasonalError ?: "NO SEASONAL TITLES RETURNED.",
+                        isError = state.seasonalError != null,
+                        onRetry = { homeViewModel.retryHomeSection(HomeSectionId.THIS_SEASON) }
+                    )
                 } else {
                     val rows = state.seasonal.chunked(2)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -790,8 +796,14 @@ private fun HomeSectionRenderer(
                 expanded = expanded,
                 onExpandedChange = { appViewModel.toggleHomeSectionCollapsed(config.id) }
             ) {
-                if (state.loading && state.topRated.isEmpty()) {
+                if ((state.loading || state.topRatedLoading) && state.topRated.isEmpty()) {
                     TuiSkeletonBlock(height = 140.dp)
+                } else if (state.topRated.isEmpty()) {
+                    HomeSectionEmptyOrRetry(
+                        message = state.topRatedError ?: "NO TOP RATED TITLES RETURNED.",
+                        isError = state.topRatedError != null,
+                        onRetry = { homeViewModel.retryHomeSection(HomeSectionId.TOP_RATED) }
+                    )
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         state.topRated.forEachIndexed { idx, anime ->
@@ -815,8 +827,14 @@ private fun HomeSectionRenderer(
                 expanded = expanded,
                 onExpandedChange = { appViewModel.toggleHomeSectionCollapsed(config.id) }
             ) {
-                if (state.loading && state.mostPopular.isEmpty()) {
+                if ((state.loading || state.mostPopularLoading) && state.mostPopular.isEmpty()) {
                     TuiSkeletonBlock(height = 140.dp)
+                } else if (state.mostPopular.isEmpty()) {
+                    HomeSectionEmptyOrRetry(
+                        message = state.mostPopularError ?: "NO POPULAR TITLES RETURNED.",
+                        isError = state.mostPopularError != null,
+                        onRetry = { homeViewModel.retryHomeSection(HomeSectionId.MOST_POPULAR) }
+                    )
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         state.mostPopular.forEachIndexed { idx, anime ->
@@ -885,11 +903,15 @@ private fun HomeSectionRenderer(
                     val items = catData?.items.orEmpty()
                     when {
                         catData == null || catData.loading -> TuiSkeletonBlock(height = 150.dp)
-                        items.isEmpty() -> Text(
-                            text = if (config.id == HomeSectionId.FROM_PLAN) "ADD TITLES TO PLAN TO WATCH FOR PICKS."
-                            else "NO ITEMS AVAILABLE RIGHT NOW.",
+                        items.isEmpty() && config.id == HomeSectionId.FROM_PLAN -> Text(
+                            text = "ADD TITLES TO PLAN TO WATCH FOR PICKS.",
                             style = type.microLabel,
                             color = colors.inkDim
+                        )
+                        items.isEmpty() -> HomeSectionEmptyOrRetry(
+                            message = catData.error ?: "NO ITEMS AVAILABLE RIGHT NOW.",
+                            isError = catData.error != null,
+                            onRetry = { homeViewModel.ensureCategoryLoaded(config.id, libraryEntries, force = true) }
                         )
                         else -> LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(items.distinctBy { it.uid }, key = { "${config.id.name}_${it.uid}" }) { anime ->
@@ -907,6 +929,38 @@ private fun HomeSectionRenderer(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HomeSectionEmptyOrRetry(
+    message: String,
+    isError: Boolean,
+    onRetry: () -> Unit
+) {
+    val colors = TuiTheme.colors
+    val type = TuiTheme.type
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = message,
+            style = type.microLabel,
+            color = if (isError) colors.err else colors.inkDim,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(end = 8.dp)
+        )
+        Text(
+            text = "[ RETRY ]",
+            style = type.microLabel,
+            color = colors.accentText,
+            modifier = Modifier
+                .clickable(onClick = onRetry)
+                .padding(horizontal = 4.dp, vertical = 6.dp)
+        )
     }
 }
 

@@ -11,7 +11,7 @@ object ProviderRegistry {
     const val DEFAULT_ANILIST_BASE = "https://graphql.anilist.co"
     const val DEFAULT_JIKAN_BASE = "https://api.jikan.moe/v4"
     const val DEFAULT_KITSU_BASE = "https://kitsu.io/api/edge"
-    const val DEFAULT_SHIKIMORI_BASE = "https://shikimori.one/api"
+    const val DEFAULT_SHIKIMORI_BASE = "https://shikimori.io/api"
     const val DEFAULT_ANIMETHEMES_BASE = "https://api.animethemes.moe"
     const val DEFAULT_TRACEMOE_BASE = "https://api.trace.moe"
 
@@ -172,7 +172,7 @@ object ProviderRegistry {
             val uri = java.net.URI(url)
             val port = if (uri.port > 0) ":${uri.port}" else ""
             "${uri.scheme}://${uri.host}$port"
-        }.getOrElse { "https://shikimori.one" }
+        }.getOrElse { "https://shikimori.io" }
     }
 
     fun hasCapability(source: AnimeSource, capability: ProviderCapability): Boolean =

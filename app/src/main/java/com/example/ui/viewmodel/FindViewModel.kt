@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
@@ -49,7 +50,9 @@ data class FindUiState(
     val error: String? = null,
     val browseTrending: List<Anime> = emptyList(),
     val browseSeasonal: List<Anime> = emptyList(),
+    val browseSeasonalLoading: Boolean = false,
     val browseTop: List<Anime> = emptyList(),
+    val browseTopLoading: Boolean = false,
     val genres: List<String> = emptyList(),
     val filterCatalog: List<FilterCatalogItem> = emptyList(),
     val previewCount: Int? = null,
@@ -79,6 +82,7 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
     private var previewJob: Job? = null
     private var searchExecutionJob: Job? = null
     private var browseJob: Job? = null
+    private var catalogJob: Job? = null
     private val searchSeq = AtomicLong(0L)
     private var restoredLastFilter = false
 
@@ -86,8 +90,6 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
         val source: AnimeSource,
         val showAdult: Boolean,
         val fallbackChain: Boolean,
-        val defaultViewMode: ViewMode,
-        val gridColumns: Int,
         val enabledProviders: Map<AnimeSource, Boolean>,
         val providerOrder: List<AnimeSource>,
         val customBaseUrls: Map<AnimeSource, String>,
@@ -95,6 +97,18 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     init {
+        viewModelScope.launch {
+            settingsRepo.settingsFlow
+                .map { it.defaultViewMode to it.findGridColumns }
+                .distinctUntilChanged()
+                .collect { (mode, cols) ->
+                    _uiState.value = _uiState.value.copy(
+                        viewMode = mode,
+                        gridColumns = cols.coerceIn(2, 3)
+                    )
+                }
+        }
+
         viewModelScope.launch {
             val savedFilter = runCatching { settingsRepo.lastFilterFlow.first() }.getOrNull()
             if (savedFilter != null && !restoredLastFilter && !savedFilter.isEmpty && _uiState.value.filter.isEmpty) {
@@ -106,8 +120,6 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
                     it.primarySource,
                     it.showAdult,
                     it.fallbackChain,
-                    it.defaultViewMode,
-                    it.findGridColumns,
                     it.enabledProviders,
                     it.providerOrder,
                     it.customBaseUrls,
@@ -129,9 +141,7 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.value = prev.copy(
                         source = prefs.source,
                         showAdult = prefs.showAdult,
-                        filter = cleanFilter,
-                        viewMode = prefs.defaultViewMode,
-                        gridColumns = prefs.gridColumns
+                        filter = cleanFilter
                     )
                     if (cleanFilter.isEmpty) {
                         loadBrowseAndGenres(prefs.source, forceRefresh = prefs.recoverRev > 0)
@@ -194,7 +204,7 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
         debounceJob = viewModelScope.launch {
             delay(400L)
             if (trimmed.length >= 2) {
-                libraryRepo.saveRecentSearch(trimmed)
+                viewModelScope.launch { libraryRepo.saveRecentSearch(trimmed) }
             }
             executeSearch(page = 1, append = false, forceRefresh = false)
         }
@@ -222,6 +232,7 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
             loadBrowseAndGenres(_uiState.value.source)
             return
         }
+        browseJob?.cancel()
         val trimmed = targetFilter.query.trim()
         if (trimmed.length >= 2) {
             viewModelScope.launch { libraryRepo.saveRecentSearch(trimmed) }
@@ -245,6 +256,7 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
             )
             loadBrowseAndGenres(_uiState.value.source)
         } else {
+            browseJob?.cancel()
             val trimmed = filter.query.trim()
             if (trimmed.length >= 2) {
                 viewModelScope.launch { libraryRepo.saveRecentSearch(trimmed) }
@@ -288,8 +300,21 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun seedStaticCatalogIfNeeded(showAdult: Boolean) {
+        if (_uiState.value.filterCatalog.isEmpty() || _uiState.value.genres.isEmpty()) {
+            val staticItems = StaticFilterCatalog.buildStaticItems(showAdult)
+            val staticGenres = staticItems.filter { it.category == "GENRES" }.map { it.name }
+            _uiState.value = _uiState.value.copy(
+                filterCatalog = _uiState.value.filterCatalog.ifEmpty { staticItems },
+                genres = _uiState.value.genres.ifEmpty { staticGenres }
+            )
+        }
+    }
+
     private fun loadCatalogOnly(source: AnimeSource, showAdult: Boolean) {
-        viewModelScope.launch {
+        seedStaticCatalogIfNeeded(showAdult)
+        catalogJob?.cancel()
+        catalogJob = viewModelScope.launch {
             val catalog = animeRepo.getFilterCatalog(source, showAdult)
             val genres = catalog.filter { it.category == "GENRES" }
                 .map { it.name }
@@ -385,23 +410,37 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
         browseJob = viewModelScope.launch {
             val s = settingsRepo.settingsFlow.first()
             animeRepo.updateSettingsSnapshot(s)
+            seedStaticCatalogIfNeeded(s.showAdult)
+            loadCatalogOnly(source, s.showAdult)
             val (season, year) = HomeViewModel.currentSeasonAndYear()
-            _uiState.value = _uiState.value.copy(loading = true, error = null)
+            _uiState.value = _uiState.value.copy(
+                loading = true,
+                browseSeasonalLoading = true,
+                browseTopLoading = true,
+                error = null
+            )
             try {
-                val catalogDef = async { animeRepo.getFilterCatalog(source, s.showAdult) }
-                val trendDef = async {
-                    animeRepo.browse(
-                        source,
-                        AnimeFilter(sort = SortOption.TRENDING),
-                        page = 1,
-                        showAdult = s.showAdult,
-                        allowFallback = s.fallbackChain,
-                        forceRefresh = forceRefresh,
-                        priority = RequestPriority.USER
-                    )
-                }
-                val seaDef = async {
-                    runCatching {
+                val tr = animeRepo.browse(
+                    source,
+                    AnimeFilter(sort = SortOption.TRENDING),
+                    page = 1,
+                    showAdult = s.showAdult,
+                    allowFallback = s.fallbackChain,
+                    forceRefresh = forceRefresh,
+                    priority = RequestPriority.USER
+                )
+                if (!_uiState.value.filter.isEmpty) return@launch
+                _uiState.value = _uiState.value.copy(
+                    loading = false,
+                    actualSource = tr.actualSource,
+                    isFallback = tr.isFallback,
+                    isOfflineCached = tr.isCachedOffline,
+                    browseTrending = tr.items.distinctBy { it.uid }.take(10)
+                )
+
+                launch {
+                    delay(140L)
+                    val sea = runCatching {
                         animeRepo.getSeasonal(
                             source,
                             season,
@@ -412,9 +451,16 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
                             priority = RequestPriority.BACKGROUND
                         )
                     }.getOrNull()
+                    if (!_uiState.value.filter.isEmpty) return@launch
+                    _uiState.value = _uiState.value.copy(
+                        browseSeasonalLoading = false,
+                        browseSeasonal = sea?.items?.distinctBy { it.uid }?.take(10) ?: _uiState.value.browseSeasonal
+                    )
                 }
-                val topDef = async {
-                    runCatching {
+
+                launch {
+                    delay(280L)
+                    val top = runCatching {
                         animeRepo.browse(
                             source,
                             AnimeFilter(sort = SortOption.SCORE),
@@ -425,32 +471,28 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
                             priority = RequestPriority.BACKGROUND
                         )
                     }.getOrNull()
+                    if (!_uiState.value.filter.isEmpty) return@launch
+                    _uiState.value = _uiState.value.copy(
+                        browseTopLoading = false,
+                        browseTop = top?.items?.distinctBy { it.uid }?.take(10) ?: _uiState.value.browseTop
+                    )
                 }
-                val tr = trendDef.await()
-                val sea = seaDef.await()
-                val top = topDef.await()
-                val catalog = catalogDef.await()
-                val genres = catalog.filter { it.category == "GENRES" }
-                    .map { it.name }
-                    .ifEmpty { StaticFilterCatalog.buildStaticItems(s.showAdult).filter { it.category == "GENRES" }.map { it.name } }
-                _uiState.value = _uiState.value.copy(
-                    loading = false,
-                    actualSource = tr.actualSource,
-                    isFallback = tr.isFallback,
-                    isOfflineCached = tr.isCachedOffline,
-                    genres = genres,
-                    filterCatalog = catalog,
-                    browseTrending = tr.items.distinctBy { it.uid }.take(10),
-                    browseSeasonal = sea?.items?.distinctBy { it.uid }?.take(10) ?: emptyList(),
-                    browseTop = top?.items?.distinctBy { it.uid }?.take(10) ?: emptyList()
-                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: TerminalApiException) {
-                _uiState.value = _uiState.value.copy(loading = false, error = e.terminalMessage)
-            } catch (e: Exception) {
+                if (!_uiState.value.filter.isEmpty) return@launch
                 _uiState.value = _uiState.value.copy(
                     loading = false,
+                    browseSeasonalLoading = false,
+                    browseTopLoading = false,
+                    error = e.terminalMessage
+                )
+            } catch (e: Exception) {
+                if (!_uiState.value.filter.isEmpty) return@launch
+                _uiState.value = _uiState.value.copy(
+                    loading = false,
+                    browseSeasonalLoading = false,
+                    browseTopLoading = false,
                     error = "ERR NET // ${e.message?.take(60) ?: "BROWSE FAILED"}"
                 )
             }
@@ -458,6 +500,7 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun executeSearch(page: Int, append: Boolean, forceRefresh: Boolean) {
+        browseJob?.cancel()
         searchExecutionJob?.cancel()
         val mySeq = searchSeq.incrementAndGet()
         searchExecutionJob = viewModelScope.launch {
@@ -469,6 +512,8 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.value = cur.copy(
                 loading = !append,
                 loadingMore = append,
+                browseSeasonalLoading = false,
+                browseTopLoading = false,
                 error = null
             )
             try {

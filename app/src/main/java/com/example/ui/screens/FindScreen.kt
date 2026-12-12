@@ -422,8 +422,14 @@ fun FindScreen(
 
                 item {
                     TuiPanel(title = "SEASONAL") {
-                        if (state.loading && state.browseSeasonal.isEmpty()) {
+                        if ((state.loading || state.browseSeasonalLoading) && state.browseSeasonal.isEmpty()) {
                             TuiSkeletonBlock(height = 160.dp)
+                        } else if (state.browseSeasonal.isEmpty()) {
+                            Text(
+                                text = "SEASONAL FEED UNAVAILABLE RIGHT NOW.",
+                                style = type.microLabel,
+                                color = colors.inkDim
+                            )
                         } else {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 items(state.browseSeasonal.distinctBy { it.uid }, key = { it.uid }) { anime ->
@@ -443,8 +449,14 @@ fun FindScreen(
 
                 item {
                     TuiPanel(title = "TOP RATED") {
-                        if (state.loading && state.browseTop.isEmpty()) {
+                        if ((state.loading || state.browseTopLoading) && state.browseTop.isEmpty()) {
                             TuiSkeletonBlock(height = 140.dp)
+                        } else if (state.browseTop.isEmpty()) {
+                            Text(
+                                text = "TOP RATED FEED UNAVAILABLE RIGHT NOW.",
+                                style = type.microLabel,
+                                color = colors.inkDim
+                            )
                         } else {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 state.browseTop.take(5).forEachIndexed { idx, anime ->

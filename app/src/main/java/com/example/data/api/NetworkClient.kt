@@ -48,41 +48,66 @@ enum class RequestPriority {
 
 /**
  * Per-provider token-bucket & spacing scheduler.
- * USER priority jumps ahead of BACKGROUND (cross-source/prefetch) slots.
+ * Reserves quota headroom exclusively for USER requests so BACKGROUND prefetches/categories
+ * never starve search or detail navigation, and lets USER preempt sleeping background slots.
  */
 private class ProviderRateLimiter(
     private val minSpacingMs: Long,
-    private val maxPerMinute: Int
+    private val maxPerMinute: Int,
+    private val reservedForUser: Int = 6
 ) {
     private val mutex = Mutex()
     private var nextSlotMs = 0L
     private val windowTimestamps = ArrayDeque<Long>()
 
+    @Volatile
+    private var cooldownUntilMs: Long = 0L
+
+    fun markRateLimited(durationMs: Long) {
+        val target = System.currentTimeMillis() + durationMs.coerceIn(1_000L, 45_000L)
+        if (target > cooldownUntilMs) {
+            cooldownUntilMs = target
+        }
+    }
+
+    fun remainingCooldownMsSync(): Long = (cooldownUntilMs - System.currentTimeMillis()).coerceAtLeast(0L)
+
+    fun clearCooldown() {
+        cooldownUntilMs = 0L
+    }
+
     suspend fun acquire(priority: RequestPriority) {
+        val effectiveCap = if (priority == RequestPriority.BACKGROUND) {
+            (maxPerMinute - reservedForUser).coerceAtLeast(1)
+        } else {
+            maxPerMinute
+        }
+        val effectiveSpacing = if (priority == RequestPriority.BACKGROUND) {
+            maxOf(minSpacingMs * 2L, 400L)
+        } else {
+            minSpacingMs
+        }
+
         while (true) {
             val waitMs = mutex.withLock {
                 val now = System.currentTimeMillis()
                 while (windowTimestamps.isNotEmpty() && now - windowTimestamps.first() >= 60_000L) {
                     windowTimestamps.removeFirst()
                 }
-                val windowWait = if (windowTimestamps.size >= maxPerMinute) {
+                val windowWait = if (windowTimestamps.size >= effectiveCap) {
                     (60_000L - (now - windowTimestamps.first()) + 40L).coerceAtLeast(50L)
                 } else 0L
 
-                val priorityPad = if (priority == RequestPriority.BACKGROUND) minSpacingMs else 0L
-                val earliest = maxOf(now + priorityPad, nextSlotMs, now + windowWait)
-                if (earliest <= now) {
-                    nextSlotMs = now + minSpacingMs
+                val slotWait = (nextSlotMs - now).coerceAtLeast(0L)
+                val totalWait = maxOf(windowWait, slotWait)
+
+                if (totalWait <= 0L) {
+                    nextSlotMs = now + effectiveSpacing
                     windowTimestamps.addLast(now)
                     0L
                 } else {
-                    if (windowWait == 0L) {
-                        nextSlotMs = earliest + minSpacingMs
-                        windowTimestamps.addLast(earliest)
-                        earliest - now
-                    } else {
-                        windowWait
-                    }
+                    // Yield slightly longer in BACKGROUND so USER wakes first
+                    if (priority == RequestPriority.BACKGROUND) totalWait + 45L else totalWait
                 }
             }
             if (waitMs <= 0L) return
@@ -100,6 +125,7 @@ private class ProviderRateLimiter(
 
     suspend fun reset() = mutex.withLock {
         nextSlotMs = 0L
+        cooldownUntilMs = 0L
         windowTimestamps.clear()
     }
 }
@@ -136,16 +162,16 @@ private class CountingResponseBody(
 }
 
 object NetworkClient {
-    const val USER_AGENT = "ANI_LS/1.0.5 (Android)"
+    const val USER_AGENT = "ANI_LS/1.0.6 (Android)"
     val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val connectionPool = ConnectionPool(12, 5, TimeUnit.MINUTES)
 
     val okHttp: OkHttpClient = OkHttpClient.Builder()
         .connectionPool(connectionPool)
-        .connectTimeout(7, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
-        .writeTimeout(10, TimeUnit.SECONDS)
-        .callTimeout(14, TimeUnit.SECONDS)
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(9, TimeUnit.SECONDS)
+        .writeTimeout(8, TimeUnit.SECONDS)
+        .callTimeout(11, TimeUnit.SECONDS)
         .retryOnConnectionFailure(false) // Handled explicitly with jittered backoff
         .build()
 
@@ -184,14 +210,27 @@ object NetworkClient {
         .build()
 
     private val limiters = mapOf(
-        AnimeSource.ANILIST to ProviderRateLimiter(minSpacingMs = 220L, maxPerMinute = 30),
-        AnimeSource.JIKAN to ProviderRateLimiter(minSpacingMs = 380L, maxPerMinute = 60),
-        AnimeSource.KITSU to ProviderRateLimiter(minSpacingMs = 200L, maxPerMinute = 240),
-        AnimeSource.SHIKIMORI to ProviderRateLimiter(minSpacingMs = 220L, maxPerMinute = 85)
+        AnimeSource.ANILIST to ProviderRateLimiter(minSpacingMs = 240L, maxPerMinute = 28, reservedForUser = 8),
+        AnimeSource.JIKAN to ProviderRateLimiter(minSpacingMs = 380L, maxPerMinute = 56, reservedForUser = 10),
+        AnimeSource.KITSU to ProviderRateLimiter(minSpacingMs = 180L, maxPerMinute = 220, reservedForUser = 20),
+        AnimeSource.SHIKIMORI to ProviderRateLimiter(minSpacingMs = 220L, maxPerMinute = 80, reservedForUser = 12)
     )
 
     suspend fun getQuotaUsage(source: AnimeSource): Pair<Int, Int> {
         return limiters[source]?.currentUsage() ?: (0 to 60)
+    }
+
+    fun remainingRateLimitCooldownMs(source: AnimeSource): Long =
+        limiters[source]?.remainingCooldownMsSync() ?: 0L
+
+    fun isRateLimited(source: AnimeSource): Boolean = remainingRateLimitCooldownMs(source) > 0L
+
+    fun clearRateLimitCooldown(source: AnimeSource? = null) {
+        if (source == null) {
+            limiters.values.forEach { it.clearCooldown() }
+        } else {
+            limiters[source]?.clearCooldown()
+        }
     }
 
     private val inFlight = ConcurrentHashMap<String, Deferred<String>>()
@@ -205,13 +244,14 @@ object NetworkClient {
     suspend fun getString(
         url: String,
         headers: Map<String, String> = emptyMap(),
-        maxRetries: Int = 2,
+        maxRetries: Int = 1,
         fastPing: Boolean = false,
         bypassDedupe: Boolean = false,
         source: AnimeSource? = null,
         providerTag: String? = null,
         endpointLabel: String = url.substringAfter("://").substringAfter('/'),
-        priority: RequestPriority = RequestPriority.USER
+        priority: RequestPriority = RequestPriority.USER,
+        failFastOn429: Boolean = false
     ): String {
         val dedupeKey = if (fastPing || bypassDedupe) null else "GET:$url"
         return executeDeduped(dedupeKey) {
@@ -226,13 +266,14 @@ object NetworkClient {
             val resolvedSrc = source ?: inferSource(url)
             executeWithRetry(
                 request = request,
-                maxRetries = if (fastPing) 0 else maxRetries.coerceIn(0, 3),
+                maxRetries = if (fastPing) 0 else maxRetries.coerceIn(0, 2),
                 client = if (fastPing) pingHttp else okHttp,
                 source = resolvedSrc,
                 providerTag = providerTag ?: resolvedSrc.shortCode,
                 endpointLabel = endpointLabel,
                 priority = priority,
-                fastPing = fastPing
+                fastPing = fastPing,
+                failFastOn429 = failFastOn429
             )
         }
     }
@@ -241,13 +282,14 @@ object NetworkClient {
         url: String,
         bodyJson: String,
         headers: Map<String, String> = emptyMap(),
-        maxRetries: Int = 2,
+        maxRetries: Int = 1,
         fastPing: Boolean = false,
         bypassDedupe: Boolean = false,
         source: AnimeSource? = AnimeSource.ANILIST,
         providerTag: String? = null,
         endpointLabel: String = "graphql",
-        priority: RequestPriority = RequestPriority.USER
+        priority: RequestPriority = RequestPriority.USER,
+        failFastOn429: Boolean = false
     ): String {
         val dedupeKey = if (fastPing || bypassDedupe) null else "POST:$url:${bodyJson.hashCode()}:${bodyJson.length}"
         return executeDeduped(dedupeKey) {
@@ -264,13 +306,14 @@ object NetworkClient {
             val resolvedSrc = source ?: inferSource(url)
             executeWithRetry(
                 request = request,
-                maxRetries = if (fastPing) 0 else maxRetries.coerceIn(0, 3),
+                maxRetries = if (fastPing) 0 else maxRetries.coerceIn(0, 2),
                 client = if (fastPing) pingHttp else okHttp,
                 source = resolvedSrc,
                 providerTag = providerTag ?: resolvedSrc.shortCode,
                 endpointLabel = endpointLabel,
                 priority = priority,
-                fastPing = fastPing
+                fastPing = fastPing,
+                failFastOn429 = failFastOn429
             )
         }
     }
@@ -379,7 +422,8 @@ object NetworkClient {
         providerTag: String,
         endpointLabel: String,
         priority: RequestPriority,
-        fastPing: Boolean
+        fastPing: Boolean,
+        failFastOn429: Boolean = false
     ): String {
         // NOTE: Do NOT fail-closed on NetworkMonitor.status.value.isOnline!
         // Emulators, VPNs, Private DNS, and cold callbacks can report isOnline=false even when real sockets work.
@@ -387,6 +431,9 @@ object NetworkClient {
 
         when (HttpDebugLog.mockFailMode.value) {
             MockFailMode.RATE_LIMIT_429 -> if (!fastPing) {
+                if (providerTag == source.shortCode) {
+                    limiters[source]?.markRateLimited(2_000L)
+                }
                 HttpDebugLog.recordRequest(providerTag, endpointLabel, 429, 2L, 0, cacheHit = false, note = "MOCK_FAIL 429")
                 throw TerminalApiException(429, "ERR 429 // MOCK RATE LIMIT", retryAfterSec = 2)
             }
@@ -401,7 +448,7 @@ object NetworkClient {
             MockFailMode.OFF -> {}
         }
 
-        val backoffBaseMs = longArrayOf(500L, 1400L, 3200L)
+        val backoffBaseMs = longArrayOf(450L, 1200L, 2600L)
         var attempt = 0
         val startAllMs = System.currentTimeMillis()
         while (true) {
@@ -413,6 +460,9 @@ object NetworkClient {
                 val duration = (System.currentTimeMillis() - startAllMs).coerceAtLeast(1L)
                 val byteLen = body.toByteArray().size
                 if (code in 200..299) {
+                    if (providerTag == source.shortCode) {
+                        limiters[source]?.clearCooldown()
+                    }
                     NetworkMonitor.markLikelyOnlineFromSocketSuccess()
                     HttpDebugLog.recordRequest(
                         provider = providerTag,
@@ -426,18 +476,22 @@ object NetworkClient {
                     return body
                 }
                 if (code == 429) {
-                    val retryAfter = retryAfterHeader?.toIntOrNull()?.coerceIn(1, 10)
-                    if (attempt < maxRetries) {
-                        val waitMs = (retryAfter?.times(1000L)) ?: jitteredBackoff(backoffBaseMs, attempt)
+                    val rawRetry = retryAfterHeader?.toIntOrNull()
+                    val cooldownSec = (rawRetry ?: 15).coerceIn(5, 45)
+                    if (providerTag == source.shortCode) {
+                        limiters[source]?.markRateLimited(cooldownSec * 1000L)
+                    }
+                    if (!failFastOn429 && attempt < maxRetries) {
+                        val waitMs = ((rawRetry ?: 2).coerceIn(1, 5)) * 1000L
                         attempt++
                         delay(waitMs)
                         continue
                     }
-                    HttpDebugLog.recordRequest(providerTag, endpointLabel, 429, duration, byteLen, false, attempt, "RATE LIMITED")
+                    HttpDebugLog.recordRequest(providerTag, endpointLabel, 429, duration, byteLen, false, attempt, "RATE LIMITED (${cooldownSec}s)")
                     throw TerminalApiException(
                         code = 429,
-                        terminalMessage = "ERR 429 // RATE LIMITED // RETRY IN ${retryAfter ?: 5}s",
-                        retryAfterSec = retryAfter ?: 5
+                        terminalMessage = "ERR 429 // RATE LIMITED // RETRY IN ${cooldownSec}s",
+                        retryAfterSec = cooldownSec
                     )
                 }
                 if ((code == 502 || code == 503 || code == 504 || code == 500) && attempt < maxRetries) {
@@ -465,6 +519,14 @@ object NetworkClient {
                 }
                 HttpDebugLog.recordRequest(providerTag, endpointLabel, 408, System.currentTimeMillis() - startAllMs, 0, false, attempt, "TIMEOUT")
                 throw TerminalApiException(408, "ERR 408 // CONNECTION TIMEOUT")
+            } catch (e: java.io.InterruptedIOException) {
+                if (attempt < maxRetries) {
+                    attempt++
+                    delay(jitteredBackoff(backoffBaseMs, attempt - 1))
+                    continue
+                }
+                HttpDebugLog.recordRequest(providerTag, endpointLabel, 408, System.currentTimeMillis() - startAllMs, 0, false, attempt, "TIMEOUT")
+                throw TerminalApiException(408, "ERR 408 // REQUEST TIMEOUT")
             } catch (e: IOException) {
                 if (e.message?.contains("Canceled", ignoreCase = true) == true) {
                     throw CancellationException("HTTP call canceled", e)

@@ -88,9 +88,10 @@ object JikanProvider {
     private suspend fun getJson(
         pathAndQuery: String,
         endpointLabel: String,
-        maxRetries: Int = 2,
+        maxRetries: Int = 1,
         bypassDedupe: Boolean = false,
-        priority: RequestPriority = RequestPriority.USER
+        priority: RequestPriority = RequestPriority.USER,
+        failFastOn429: Boolean = false
     ): JSONObject {
         val raw = NetworkClient.getString(
             url = "${baseUrl()}$pathAndQuery",
@@ -98,7 +99,8 @@ object JikanProvider {
             bypassDedupe = bypassDedupe,
             source = AnimeSource.JIKAN,
             endpointLabel = endpointLabel,
-            priority = priority
+            priority = priority,
+            failFastOn429 = failFastOn429
         )
         return withContext(Dispatchers.Default) {
             runCatching { JSONObject(raw) }.getOrElse {
@@ -130,7 +132,9 @@ object JikanProvider {
         limit: Int = 20,
         showAdult: Boolean = false,
         priority: RequestPriority = RequestPriority.USER,
-        bypassDedupe: Boolean = false
+        bypassDedupe: Boolean = false,
+        maxRetries: Int = 1,
+        failFastOn429: Boolean = false
     ): PageResult<Anime> {
         val effectiveQuery = filter.query.ifBlank { filter.studio.orEmpty() }.trim()
         val hasQuery = effectiveQuery.isNotBlank()
@@ -141,13 +145,13 @@ object JikanProvider {
 
         if (!hasAnyFilter) {
             if (filter.season != null && filter.year != null) {
-                return getSeason(filter.year, filter.season.lowercase(), page, showAdult)
+                return getSeason(filter.year, filter.season.lowercase(), page, showAdult, priority, maxRetries, failFastOn429)
             }
             if (filter.year == null && filter.season == null) {
                 when (filter.sort) {
-                    SortOption.TRENDING -> return getTop("airing", page, limit, showAdult, priority, bypassDedupe)
-                    SortOption.POPULARITY -> return getTop("bypopularity", page, limit, showAdult, priority, bypassDedupe)
-                    SortOption.SCORE -> return getTop(null, page, limit, showAdult, priority, bypassDedupe)
+                    SortOption.TRENDING -> return getTop("airing", page, limit, showAdult, priority, bypassDedupe, maxRetries, failFastOn429)
+                    SortOption.POPULARITY -> return getTop("bypopularity", page, limit, showAdult, priority, bypassDedupe, maxRetries, failFastOn429)
+                    SortOption.SCORE -> return getTop(null, page, limit, showAdult, priority, bypassDedupe, maxRetries, failFastOn429)
                     else -> {}
                 }
             }
@@ -229,7 +233,14 @@ object JikanProvider {
         }
 
         val label = if (hasQuery) "anime:search:p$page" else "anime:${filter.sort.name.lowercase()}:p$page"
-        val json = getJson("/anime?${params.joinToString("&")}", label, bypassDedupe = bypassDedupe, priority = priority)
+        val json = getJson(
+            "/anime?${params.joinToString("&")}",
+            label,
+            maxRetries = maxRetries,
+            bypassDedupe = bypassDedupe,
+            priority = priority,
+            failFastOn429 = failFastOn429
+        )
         return withContext(Dispatchers.Default) { parseAnimePage(json, showAdult) }
     }
 
@@ -266,34 +277,74 @@ object JikanProvider {
         limit: Int = 20,
         showAdult: Boolean = false,
         priority: RequestPriority = RequestPriority.USER,
-        bypassDedupe: Boolean = false
+        bypassDedupe: Boolean = false,
+        maxRetries: Int = 1,
+        failFastOn429: Boolean = false
     ): PageResult<Anime> {
         val f = if (filter != null) "&filter=$filter" else ""
         val sfwParam = if (showAdult) "" else "&sfw=true"
         val json = getJson(
             "/top/anime?page=$page&limit=${limit.coerceIn(1, 25)}$sfwParam$f",
             "top:${filter ?: "score"}:p$page",
+            maxRetries = maxRetries,
             bypassDedupe = bypassDedupe,
-            priority = priority
+            priority = priority,
+            failFastOn429 = failFastOn429
         )
         return withContext(Dispatchers.Default) { parseAnimePage(json, showAdult) }
     }
 
-    suspend fun getSeasonNow(page: Int = 1, showAdult: Boolean = false): PageResult<Anime> {
+    suspend fun getSeasonNow(
+        page: Int = 1,
+        showAdult: Boolean = false,
+        priority: RequestPriority = RequestPriority.USER,
+        maxRetries: Int = 1,
+        failFastOn429: Boolean = false
+    ): PageResult<Anime> {
         val sfwParam = if (showAdult) "" else "&sfw=true"
-        val json = getJson("/seasons/now?page=$page&limit=20$sfwParam", "seasons:now:p$page")
+        val json = getJson(
+            "/seasons/now?page=$page&limit=20$sfwParam",
+            "seasons:now:p$page",
+            maxRetries = maxRetries,
+            priority = priority,
+            failFastOn429 = failFastOn429
+        )
         return withContext(Dispatchers.Default) { parseAnimePage(json, showAdult) }
     }
 
-    suspend fun getSeason(year: Int, season: String, page: Int = 1, showAdult: Boolean = false): PageResult<Anime> {
+    suspend fun getSeason(
+        year: Int,
+        season: String,
+        page: Int = 1,
+        showAdult: Boolean = false,
+        priority: RequestPriority = RequestPriority.USER,
+        maxRetries: Int = 1,
+        failFastOn429: Boolean = false
+    ): PageResult<Anime> {
         val sfwParam = if (showAdult) "" else "&sfw=true"
-        val json = getJson("/seasons/$year/${season.lowercase()}?page=$page&limit=20$sfwParam", "seasons:$year:$season:p$page")
+        val json = getJson(
+            "/seasons/$year/${season.lowercase()}?page=$page&limit=20$sfwParam",
+            "seasons:$year:$season:p$page",
+            maxRetries = maxRetries,
+            priority = priority,
+            failFastOn429 = failFastOn429
+        )
         return withContext(Dispatchers.Default) { parseAnimePage(json, showAdult) }
     }
 
-    suspend fun getScheduleForWeekday(weekday: String, showAdult: Boolean = false): List<AiringScheduleItem> {
+    suspend fun getScheduleForWeekday(
+        weekday: String,
+        showAdult: Boolean = false,
+        maxRetries: Int = 1,
+        failFastOn429: Boolean = false
+    ): List<AiringScheduleItem> {
         val sfwParam = if (showAdult) "" else "&sfw=true"
-        val json = getJson("/schedules?filter=${weekday.lowercase()}$sfwParam&limit=25", "schedules:${weekday.lowercase()}")
+        val json = getJson(
+            "/schedules?filter=${weekday.lowercase()}$sfwParam&limit=25",
+            "schedules:${weekday.lowercase()}",
+            maxRetries = maxRetries,
+            failFastOn429 = failFastOn429
+        )
         return withContext(Dispatchers.Default) {
             val arr = json.optJSONArray("data") ?: JSONArray()
             val nowSec = System.currentTimeMillis() / 1000L
@@ -452,8 +503,14 @@ object JikanProvider {
             listOf("genres" to "GENRES", "themes" to "THEMES", "demographics" to "DEMOGRAPHICS")
         }
         for ((apiFilter, catLabel) in filters) {
-            runCatching {
-                val json = getJson("/genres/anime?filter=$apiFilter", "catalog:$apiFilter")
+            try {
+                val json = getJson(
+                    "/genres/anime?filter=$apiFilter",
+                    "catalog:$apiFilter",
+                    maxRetries = 0,
+                    priority = RequestPriority.BACKGROUND,
+                    failFastOn429 = true
+                )
                 val arr = json.optJSONArray("data") ?: JSONArray()
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
@@ -464,6 +521,13 @@ object JikanProvider {
                     if (id > 0) map[name.lowercase()] = id
                     out.add(FilterCatalogItem(name = name, category = catLabel, isAdult = isAdult))
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: TerminalApiException) {
+                // Bail out early if server is unreachable/timed out so we don't wait 4x timeouts
+                if (e.code == 0 || e.code == 408 || e.code == 429) break
+            } catch (_: Exception) {
+                break
             }
         }
         genreIdMap = map

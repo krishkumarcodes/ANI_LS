@@ -107,6 +107,7 @@ class AnimeRepository(private val apiCacheDao: ApiCacheDao) {
     val recoverRevision: StateFlow<Long> = _recoverRevision.asStateFlow()
 
     fun resetSourceHealth(source: AnimeSource? = null) {
+        NetworkClient.clearRateLimitCooldown(source)
         if (source == null) {
             rollingOutcomes.clear()
             degradedUntilMs.clear()
@@ -441,17 +442,20 @@ class AnimeRepository(private val apiCacheDao: ApiCacheDao) {
         }
 
         val order = orderedCandidates(source, allowFallback, forceRefresh)
+        val hasFallback = allowFallback && order.size > 1
         val perProviderErrors = mutableListOf<String>()
         val expectsItems = filter.isEmpty || (filter.genres.isEmpty() && filter.tags.isEmpty() && filter.query.isBlank() && filter.year == null && filter.studio == null)
 
         for (candidate in order) {
             val startMs = System.currentTimeMillis()
+            val canFailOver = hasFallback && candidate != order.last()
+            val retries = if (canFailOver) 0 else 1
             try {
                 val result = when (candidate) {
-                    AnimeSource.ANILIST -> AniListProvider.browse(filter, page, 20, showAdult, priority)
-                    AnimeSource.JIKAN -> JikanProvider.browse(filter, page, 20, showAdult, priority)
-                    AnimeSource.KITSU -> KitsuProvider.browse(filter, page, 20, showAdult, priority)
-                    AnimeSource.SHIKIMORI -> ShikimoriProvider.browse(filter, page, 20, showAdult, priority)
+                    AnimeSource.ANILIST -> AniListProvider.browse(filter, page, 20, showAdult, priority, maxRetries = retries, failFastOn429 = canFailOver)
+                    AnimeSource.JIKAN -> JikanProvider.browse(filter, page, 20, showAdult, priority, maxRetries = retries, failFastOn429 = canFailOver)
+                    AnimeSource.KITSU -> KitsuProvider.browse(filter, page, 20, showAdult, priority, maxRetries = retries, failFastOn429 = canFailOver)
+                    AnimeSource.SHIKIMORI -> ShikimoriProvider.browse(filter, page, 20, showAdult, priority, maxRetries = retries, failFastOn429 = canFailOver)
                 }
                 val filteredItems = if (showAdult) result.items else result.items.filterNot { it.resolvedIsAdult }
                 val elapsed = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
@@ -552,18 +556,21 @@ class AnimeRepository(private val apiCacheDao: ApiCacheDao) {
 
         val filter = AnimeFilter(season = season, year = year, sort = SortOption.POPULARITY)
         val order = orderedCandidates(source, allowFallback, forceRefresh)
+        val hasFallback = allowFallback && order.size > 1
         val perProviderErrors = mutableListOf<String>()
         for (candidate in order) {
             val startMs = System.currentTimeMillis()
+            val canFailOver = hasFallback && candidate != order.last()
+            val retries = if (canFailOver) 0 else 1
             try {
                 val result = when (candidate) {
-                    AnimeSource.ANILIST -> AniListProvider.browse(filter, 1, 12, showAdult, priority)
+                    AnimeSource.ANILIST -> AniListProvider.browse(filter, 1, 12, showAdult, priority, maxRetries = retries, failFastOn429 = canFailOver)
                     AnimeSource.JIKAN -> {
-                        val requested = JikanProvider.getSeason(year, season, 1, showAdult)
-                        if (requested.items.isNotEmpty()) requested else JikanProvider.getSeasonNow(1, showAdult)
+                        val requested = JikanProvider.getSeason(year, season, 1, showAdult, priority, maxRetries = retries, failFastOn429 = canFailOver)
+                        if (requested.items.isNotEmpty()) requested else JikanProvider.getSeasonNow(1, showAdult, priority, maxRetries = retries, failFastOn429 = canFailOver)
                     }
-                    AnimeSource.KITSU -> KitsuProvider.browse(filter, 1, 12, showAdult, priority)
-                    AnimeSource.SHIKIMORI -> ShikimoriProvider.browse(filter, 1, 12, showAdult, priority)
+                    AnimeSource.KITSU -> KitsuProvider.browse(filter, 1, 12, showAdult, priority, maxRetries = retries, failFastOn429 = canFailOver)
+                    AnimeSource.SHIKIMORI -> ShikimoriProvider.browse(filter, 1, 12, showAdult, priority, maxRetries = retries, failFastOn429 = canFailOver)
                 }
                 val filteredItems = if (showAdult) result.items else result.items.filterNot { it.resolvedIsAdult }
                 if (filteredItems.isEmpty()) {
@@ -1031,7 +1038,8 @@ class AnimeRepository(private val apiCacheDao: ApiCacheDao) {
         weekdayName: String,
         showAdult: Boolean = false,
         allowFallback: Boolean = true,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        maxPages: Int = 2
     ): ScheduleFetchResult {
         // Schedule priority: AniList -> Shikimori -> Jikan (Kitsu has no schedule endpoint)
         val effectiveSrc = if (source == AnimeSource.KITSU) AnimeSource.ANILIST else source
@@ -1073,17 +1081,37 @@ class AnimeRepository(private val apiCacheDao: ApiCacheDao) {
         } else listOf(effectiveSrc)
 
         val order = if (!forceRefresh && allowFallback) {
-            baseOrder.filterNot { isAdvisoryDeprioritized(it) } + baseOrder.filter { isAdvisoryDeprioritized(it) }
+            baseOrder.filterNot { isAdvisoryDeprioritized(it) || NetworkClient.isRateLimited(it) } +
+                baseOrder.filter { isAdvisoryDeprioritized(it) || NetworkClient.isRateLimited(it) }
         } else baseOrder
 
+        val hasFallback = allowFallback && order.size > 1
         val perProviderErrors = mutableListOf<String>()
         for (candidate in order) {
             val startMs = System.currentTimeMillis()
+            val canFailOver = hasFallback && candidate != order.last()
+            val retries = if (canFailOver) 0 else 1
             try {
                 val rawItems = when (candidate) {
-                    AnimeSource.ANILIST, AnimeSource.KITSU -> AniListProvider.getAiringSchedule(startEpochSec, endEpochSec, showAdult)
-                    AnimeSource.SHIKIMORI -> ShikimoriProvider.getCalendar(showAdult)
-                    AnimeSource.JIKAN -> JikanProvider.getScheduleForWeekday(weekdayName, showAdult)
+                    AnimeSource.ANILIST, AnimeSource.KITSU -> AniListProvider.getAiringSchedule(
+                        startEpochSec,
+                        endEpochSec,
+                        showAdult,
+                        maxPages = maxPages,
+                        maxRetries = retries,
+                        failFastOn429 = canFailOver
+                    )
+                    AnimeSource.SHIKIMORI -> ShikimoriProvider.getCalendar(
+                        showAdult,
+                        maxRetries = retries,
+                        failFastOn429 = canFailOver
+                    )
+                    AnimeSource.JIKAN -> JikanProvider.getScheduleForWeekday(
+                        weekdayName,
+                        showAdult,
+                        maxRetries = retries,
+                        failFastOn429 = canFailOver
+                    )
                 }
                 val items = if (showAdult) rawItems else rawItems.filterNot { it.anime.resolvedIsAdult }
                 if (items.isEmpty() && candidate != order.last()) {
@@ -1307,7 +1335,10 @@ class AnimeRepository(private val apiCacheDao: ApiCacheDao) {
         val base = latestSettings.orderedEnabledSources(primary)
         if (!allowFallback) return listOf(base.first())
         if (forceRefresh) return base
-        return base.filterNot { isAdvisoryDeprioritized(it) } + base.filter { isAdvisoryDeprioritized(it) }
+        val healthy = base.filterNot { isAdvisoryDeprioritized(it) || NetworkClient.isRateLimited(it) }
+        val degradedOnly = base.filter { isAdvisoryDeprioritized(it) && !NetworkClient.isRateLimited(it) }
+        val rateLimited = base.filter { NetworkClient.isRateLimited(it) }
+        return healthy + degradedOnly + rateLimited
     }
 
     private fun summarizeError(e: Exception): String {

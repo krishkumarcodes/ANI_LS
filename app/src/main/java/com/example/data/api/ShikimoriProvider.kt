@@ -88,10 +88,11 @@ object ShikimoriProvider {
     private suspend fun getRaw(
         pathAndQuery: String,
         endpointLabel: String,
-        maxRetries: Int = 2,
+        maxRetries: Int = 1,
         fastPing: Boolean = false,
         bypassDedupe: Boolean = false,
-        priority: RequestPriority = RequestPriority.USER
+        priority: RequestPriority = RequestPriority.USER,
+        failFastOn429: Boolean = false
     ): String = NetworkClient.getString(
         url = "${baseUrl()}$pathAndQuery",
         headers = mapOf("Accept" to "application/json"),
@@ -100,7 +101,8 @@ object ShikimoriProvider {
         bypassDedupe = bypassDedupe,
         source = AnimeSource.SHIKIMORI,
         endpointLabel = endpointLabel,
-        priority = priority
+        priority = priority,
+        failFastOn429 = failFastOn429
     )
 
     suspend fun ping(): Boolean {
@@ -125,7 +127,9 @@ object ShikimoriProvider {
         limit: Int = 20,
         showAdult: Boolean = false,
         priority: RequestPriority = RequestPriority.USER,
-        bypassDedupe: Boolean = false
+        bypassDedupe: Boolean = false,
+        maxRetries: Int = 1,
+        failFastOn429: Boolean = false
     ): PageResult<Anime> {
         val params = mutableListOf(
             "page=$page",
@@ -201,8 +205,10 @@ object ShikimoriProvider {
         val raw = getRaw(
             pathAndQuery = "/animes?${params.joinToString("&")}",
             endpointLabel = label,
+            maxRetries = maxRetries,
             bypassDedupe = bypassDedupe,
-            priority = priority
+            priority = priority,
+            failFastOn429 = failFastOn429
         )
         return withContext(Dispatchers.Default) {
             val parsed = parseAnimeListRaw(raw, originUrl(), limit, showAdult)
@@ -238,15 +244,19 @@ object ShikimoriProvider {
         }
     }
 
-    suspend fun getCalendar(showAdult: Boolean = false): List<AiringScheduleItem> {
-        val raw = getRaw("/calendar", "calendar", maxRetries = 1)
+    suspend fun getCalendar(
+        showAdult: Boolean = false,
+        maxRetries: Int = 1,
+        failFastOn429: Boolean = false
+    ): List<AiringScheduleItem> {
+        val raw = getRaw("/calendar", "calendar", maxRetries = maxRetries, failFastOn429 = failFastOn429)
         return withContext(Dispatchers.Default) {
             parseCalendarRaw(raw, originUrl(), showAdult)
         }
     }
 
     suspend fun getFilterCatalog(showAdult: Boolean = false): List<FilterCatalogItem> {
-        val raw = getRaw("/genres", "genres", maxRetries = 1)
+        val raw = getRaw("/genres", "genres", maxRetries = 0, priority = RequestPriority.BACKGROUND, failFastOn429 = true)
         return withContext(Dispatchers.Default) {
             val arr = runCatching { JSONArray(raw) }.getOrElse { JSONArray() }
             val updated = defaultGenreIdMap.toMutableMap()

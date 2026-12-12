@@ -5,7 +5,17 @@ Every release produces a preserved, versioned APK under [`apk/`](./apk) and on [
 
 ---
 
-## [1.0.5] — 2026-12-12 `[STABLE]`
+## [1.0.6] — 2026-12-12 `[STABLE]`
+**Artifact:** `apk/ANI_LS-v1.0.6-stable.apk` (`versionCode: 7`, `21M`, SHA-256: `a811602d11e84229160e58248fdeaf072440ceebe93335ace5c069aa5de6265f`)
+
+### Fixed & Hardened
+- **Home Section Loading & Staggered Wave 2 (`HomeViewModel`, `HomeScreen`):** Detached Airing Today (`maxPages = 1`) from blocking Trending, replaced all-or-nothing Wave 2 `await()` with independent staggered section loads (`THIS SEASON`, `TOP RATED`, `MOST POPULAR`) exposing per-section skeletons, error states, and inline `[ RETRY ]` buttons, and serialized lazy dynamic categories (`Semaphore(1)`) behind Wave 2 so `30/min` API quotas stay healthy.
+- **Fast Search & Automatic 429/Timeout Failover (`NetworkClient`, `AnimeRepository`, `ProviderRegistry`, Providers):** Reserved exclusive `USER` quota slots in `ProviderRateLimiter` so background traffic never starves interactive searches, added `failFastOn429` + cooldown tracking (`isRateLimited`) to route immediately to `Kitsu` / `Shikimori` when AniList throttles, tightened OkHttp timeouts (`11s` call / `5s` connect), aborted dead Jikan `/genres` retries on timeout, updated default Shikimori base URL to `https://shikimori.io/api` (removing `301` redirect hops), and preserved user sort flags alongside Kitsu text queries.
+- **Search Stability & View-Mode Fix (`FindViewModel`, `FindScreen`):** Removed `defaultViewMode` and `gridColumns` from `FindPrefsKey` so switching `GRID | LIST | TABLE` or `2C | 3C` no longer triggers network reloads, seeded `StaticFilterCatalog` immediately without waiting on live `/genres`, loaded browse feeds incrementally with empty-filter guards, and canceled background `browseJob` whenever Search or Filters run. See [`FIX_AUDIT.md`](./FIX_AUDIT.md).
+
+---
+
+## [1.0.5] — 2026-12-12 `[ARCHIVED]`
 **Artifact:** `apk/ANI_LS-v1.0.5-stable.apk` (`versionCode: 6`, `22M`, SHA-256: `0be27bde4acf2adb61f6e900a84e067840e467b83fba563e53bf90b4d36bd4f7`)
 
 ### Fixed, Added & Hardened

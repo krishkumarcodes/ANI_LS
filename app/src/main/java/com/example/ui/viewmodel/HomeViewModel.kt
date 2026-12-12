@@ -43,6 +43,13 @@ data class HomeCategoryData(
 data class HomeUiState(
     val loading: Boolean = true,
     val refreshing: Boolean = false,
+    val airingLoading: Boolean = false,
+    val seasonalLoading: Boolean = false,
+    val seasonalError: String? = null,
+    val topRatedLoading: Boolean = false,
+    val topRatedError: String? = null,
+    val mostPopularLoading: Boolean = false,
+    val mostPopularError: String? = null,
     val activeSource: AnimeSource = AnimeSource.ANILIST,
     val actualSource: AnimeSource = AnimeSource.ANILIST,
     val isFallback: Boolean = false,
@@ -70,8 +77,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
     private var loadJob: Job? = null
+    private var schedJob: Job? = null
+    private var wave2Job: Job? = null
+    private val sectionRetryJobs = ConcurrentHashMap<HomeSectionId, Job>()
     private val categoryJobs = ConcurrentHashMap<HomeSectionId, Job>()
-    private val categorySemaphore = Semaphore(2)
+    private val categorySemaphore = Semaphore(1)
+    @Volatile
+    private var wave2Active: Boolean = false
     private var autoRecoverAttempted = false
 
     private data class HomePrefsKey(
@@ -183,6 +195,100 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    fun retryHomeSection(id: HomeSectionId) {
+        if (id !in setOf(HomeSectionId.THIS_SEASON, HomeSectionId.TOP_RATED, HomeSectionId.MOST_POPULAR)) {
+            ensureCategoryLoaded(id, force = true)
+            return
+        }
+        sectionRetryJobs[id]?.cancel()
+        sectionRetryJobs[id] = viewModelScope.launch {
+            val s = settingsRepo.settingsFlow.first()
+            val src = s.primarySource
+            val (season, year) = currentSeasonAndYear()
+            when (id) {
+                HomeSectionId.THIS_SEASON -> {
+                    _uiState.value = _uiState.value.copy(seasonalLoading = true, seasonalError = null)
+                    try {
+                        val sea = animeRepo.getSeasonal(
+                            src,
+                            season,
+                            year,
+                            showAdult = s.showAdult,
+                            allowFallback = s.fallbackChain,
+                            forceRefresh = true,
+                            priority = RequestPriority.USER
+                        )
+                        _uiState.value = _uiState.value.copy(
+                            seasonalLoading = false,
+                            seasonalError = null,
+                            seasonal = sea.items.distinctBy { it.uid }.take(6)
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        _uiState.value = _uiState.value.copy(
+                            seasonalLoading = false,
+                            seasonalError = t.message?.take(42) ?: "SEASONAL FAILED"
+                        )
+                    }
+                }
+                HomeSectionId.TOP_RATED -> {
+                    _uiState.value = _uiState.value.copy(topRatedLoading = true, topRatedError = null)
+                    try {
+                        val top = animeRepo.browse(
+                            src,
+                            AnimeFilter(sort = SortOption.SCORE),
+                            page = 1,
+                            showAdult = s.showAdult,
+                            allowFallback = s.fallbackChain,
+                            forceRefresh = true,
+                            priority = RequestPriority.USER
+                        )
+                        _uiState.value = _uiState.value.copy(
+                            topRatedLoading = false,
+                            topRatedError = null,
+                            topRated = top.items.distinctBy { it.uid }.take(5)
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        _uiState.value = _uiState.value.copy(
+                            topRatedLoading = false,
+                            topRatedError = t.message?.take(42) ?: "TOP RATED FAILED"
+                        )
+                    }
+                }
+                HomeSectionId.MOST_POPULAR -> {
+                    _uiState.value = _uiState.value.copy(mostPopularLoading = true, mostPopularError = null)
+                    try {
+                        val pop = animeRepo.browse(
+                            src,
+                            AnimeFilter(sort = SortOption.POPULARITY),
+                            page = 1,
+                            showAdult = s.showAdult,
+                            allowFallback = s.fallbackChain,
+                            forceRefresh = true,
+                            priority = RequestPriority.USER
+                        )
+                        _uiState.value = _uiState.value.copy(
+                            mostPopularLoading = false,
+                            mostPopularError = null,
+                            mostPopular = pop.items.distinctBy { it.uid }.take(5)
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        _uiState.value = _uiState.value.copy(
+                            mostPopularLoading = false,
+                            mostPopularError = t.message?.take(42) ?: "POPULAR FAILED"
+                        )
+                    }
+                }
+                else -> {}
+            }
+        }
+    }
+
     fun ensureCategoryLoaded(
         id: HomeSectionId,
         entries: List<LibraryEntry> = emptyList(),
@@ -198,9 +304,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
         categoryJobs[id]?.cancel()
         categoryJobs[id] = viewModelScope.launch {
-            while (_uiState.value.loading) {
+            while (_uiState.value.loading || (!force && wave2Active)) {
                 delay(80L)
             }
+            val reqPriority = if (force) RequestPriority.USER else RequestPriority.BACKGROUND
             val s = settingsRepo.settingsFlow.first()
             val src = s.primarySource
             val prevCat = _uiState.value.categories[id] ?: HomeCategoryData()
@@ -210,6 +317,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
             try {
                 val (items, anchor) = categorySemaphore.withPermit {
+                    if (!force) delay(220L)
                     when (id) {
                         HomeSectionId.RECOMMENDATIONS -> {
                             val allEntries = if (entries.isNotEmpty()) entries else libraryRepo.entriesFlow.first()
@@ -232,7 +340,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                                 page = 1,
                                 showAdult = s.showAdult,
                                 allowFallback = s.fallbackChain,
-                                priority = RequestPriority.BACKGROUND
+                                forceRefresh = force,
+                                priority = reqPriority
                             )
                             res.items.distinctBy { it.uid }.take(10) to null
                         }
@@ -243,7 +352,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                                 page = 1,
                                 showAdult = s.showAdult,
                                 allowFallback = s.fallbackChain,
-                                priority = RequestPriority.BACKGROUND
+                                forceRefresh = force,
+                                priority = reqPriority
                             )
                             res.items.distinctBy { it.uid }.take(10) to null
                         }
@@ -254,7 +364,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                                 page = 1,
                                 showAdult = s.showAdult,
                                 allowFallback = s.fallbackChain,
-                                priority = RequestPriority.BACKGROUND
+                                forceRefresh = force,
+                                priority = reqPriority
                             )
                             res.items.distinctBy { it.uid }.take(10) to null
                         }
@@ -265,7 +376,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                                 page = 1,
                                 showAdult = s.showAdult,
                                 allowFallback = s.fallbackChain,
-                                priority = RequestPriority.BACKGROUND
+                                forceRefresh = force,
+                                priority = reqPriority
                             )
                             res.items.distinctBy { it.uid }.take(10) to null
                         }
@@ -276,7 +388,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                                 page = 3,
                                 showAdult = s.showAdult,
                                 allowFallback = s.fallbackChain,
-                                priority = RequestPriority.BACKGROUND
+                                forceRefresh = force,
+                                priority = reqPriority
                             )
                             val gems = res.items.filter { (it.popularityRank ?: it.popularity ?: 1500) >= 800 }
                                 .ifEmpty { res.items }
@@ -289,7 +402,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                                 page = 1,
                                 showAdult = s.showAdult,
                                 allowFallback = s.fallbackChain,
-                                priority = RequestPriority.BACKGROUND
+                                forceRefresh = force,
+                                priority = reqPriority
                             )
                             res.items.distinctBy { it.uid }.take(10) to null
                         }
@@ -301,7 +415,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                                 page = 1,
                                 showAdult = s.showAdult,
                                 allowFallback = s.fallbackChain,
-                                priority = RequestPriority.BACKGROUND
+                                forceRefresh = force,
+                                priority = reqPriority
                             )
                             res.items.distinctBy { it.uid }.take(10) to g
                         }
@@ -334,6 +449,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadHome(sourceOverride: AnimeSource? = null, forceRefresh: Boolean = false) {
         loadJob?.cancel()
+        schedJob?.cancel()
+        wave2Job?.cancel()
+        sectionRetryJobs.values.forEach { it.cancel() }
+        sectionRetryJobs.clear()
+        wave2Active = true
+
         loadJob = viewModelScope.launch {
             val settings = settingsRepo.settingsFlow.first()
             animeRepo.updateSettingsSnapshot(settings)
@@ -343,6 +464,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.value = _uiState.value.copy(
                 loading = (!forceRefresh && _uiState.value.trending.isEmpty()) || sourceChanged,
                 refreshing = forceRefresh,
+                airingLoading = true,
+                seasonalLoading = true,
+                seasonalError = null,
+                topRatedLoading = true,
+                topRatedError = null,
+                mostPopularLoading = true,
+                mostPopularError = null,
                 activeSource = src,
                 seasonLabel = "$season $year",
                 error = null
@@ -366,41 +494,43 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     else -> "sunday"
                 }
 
-                val trendingDef = async {
-                    animeRepo.browse(
-                        src,
-                        AnimeFilter(sort = SortOption.TRENDING),
-                        page = 1,
-                        showAdult = settings.showAdult,
-                        allowFallback = settings.fallbackChain,
-                        forceRefresh = forceRefresh,
-                        priority = RequestPriority.USER
-                    )
-                }
-                val schedDef = async {
+                // Airing schedule runs independently so slow calendar endpoints never block Trending or Wave 2
+                schedJob = launch {
                     try {
-                        animeRepo.getWeeklySchedule(
+                        val sched = animeRepo.getWeeklySchedule(
                             src,
                             calStart,
                             calEnd,
                             weekdayName,
                             showAdult = settings.showAdult,
                             allowFallback = settings.fallbackChain,
-                            forceRefresh = forceRefresh
+                            forceRefresh = forceRefresh,
+                            maxPages = 1
+                        )
+                        val dedupedSched = sched.items
+                            .distinctBy { it.anime.uid to it.episode }
+                            .sortedBy { it.airingAtSeconds }
+                        _uiState.value = _uiState.value.copy(
+                            airingLoading = false,
+                            airingToday = dedupedSched,
+                            airingTodayTotalCount = dedupedSched.size
                         )
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
-                        null
+                        _uiState.value = _uiState.value.copy(airingLoading = false)
                     }
                 }
 
-                val tr = trendingDef.await()
-                val sched = schedDef.await()
-                val dedupedSched = sched?.items
-                    ?.distinctBy { it.anime.uid to it.episode }
-                    ?.sortedBy { it.airingAtSeconds }
-                    .orEmpty()
+                val tr = animeRepo.browse(
+                    src,
+                    AnimeFilter(sort = SortOption.TRENDING),
+                    page = 1,
+                    showAdult = settings.showAdult,
+                    allowFallback = settings.fallbackChain,
+                    forceRefresh = forceRefresh,
+                    priority = RequestPriority.USER
+                )
 
                 val safeTrending = if (settings.showAdult) tr.items else tr.items.filterNot { it.resolvedIsAdult }
                 _uiState.value = _uiState.value.copy(
@@ -410,61 +540,98 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     isFallback = tr.isFallback,
                     isOfflineCached = tr.isCachedOffline,
                     error = if (tr.isCachedOffline) "ERR NET // SHOWING CACHED DATA" else null,
-                    trending = safeTrending.distinctBy { it.uid }.take(12),
-                    airingToday = dedupedSched,
-                    airingTodayTotalCount = dedupedSched.size
+                    trending = safeTrending.distinctBy { it.uid }.take(12)
                 )
 
-                // Wave 2 secondary feeds
-                val seaDef = async {
-                    runCatching {
-                        animeRepo.getSeasonal(
-                            src,
-                            season,
-                            year,
-                            showAdult = settings.showAdult,
-                            allowFallback = settings.fallbackChain,
-                            forceRefresh = forceRefresh,
-                            priority = RequestPriority.BACKGROUND
-                        )
-                    }.getOrNull()
-                }
-                val topDef = async {
-                    runCatching {
-                        animeRepo.browse(
-                            src,
-                            AnimeFilter(sort = SortOption.SCORE),
-                            page = 1,
-                            showAdult = settings.showAdult,
-                            allowFallback = settings.fallbackChain,
-                            forceRefresh = forceRefresh,
-                            priority = RequestPriority.BACKGROUND
-                        )
-                    }.getOrNull()
-                }
-                val popDef = async {
-                    runCatching {
-                        animeRepo.browse(
-                            src,
-                            AnimeFilter(sort = SortOption.POPULARITY),
-                            page = 1,
-                            showAdult = settings.showAdult,
-                            allowFallback = settings.fallbackChain,
-                            forceRefresh = forceRefresh,
-                            priority = RequestPriority.BACKGROUND
-                        )
-                    }.getOrNull()
-                }
+                // Wave 2 secondary feeds run as independent incremental children with small stagger
+                val activeWave2 = launch {
+                    val seaJob = launch {
+                        try {
+                            val sea = animeRepo.getSeasonal(
+                                src,
+                                season,
+                                year,
+                                showAdult = settings.showAdult,
+                                allowFallback = settings.fallbackChain,
+                                forceRefresh = forceRefresh,
+                                priority = RequestPriority.BACKGROUND
+                            )
+                            _uiState.value = _uiState.value.copy(
+                                seasonalLoading = false,
+                                seasonalError = null,
+                                seasonal = sea.items.distinctBy { it.uid }.take(6)
+                            )
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (t: Throwable) {
+                            _uiState.value = _uiState.value.copy(
+                                seasonalLoading = false,
+                                seasonalError = t.message?.take(42) ?: "SEASONAL FAILED"
+                            )
+                        }
+                    }
 
-                val sea = seaDef.await()
-                val top = topDef.await()
-                val pop = popDef.await()
+                    val topJob = launch {
+                        delay(140L)
+                        try {
+                            val top = animeRepo.browse(
+                                src,
+                                AnimeFilter(sort = SortOption.SCORE),
+                                page = 1,
+                                showAdult = settings.showAdult,
+                                allowFallback = settings.fallbackChain,
+                                forceRefresh = forceRefresh,
+                                priority = RequestPriority.BACKGROUND
+                            )
+                            _uiState.value = _uiState.value.copy(
+                                topRatedLoading = false,
+                                topRatedError = null,
+                                topRated = top.items.distinctBy { it.uid }.take(5)
+                            )
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (t: Throwable) {
+                            _uiState.value = _uiState.value.copy(
+                                topRatedLoading = false,
+                                topRatedError = t.message?.take(42) ?: "TOP RATED FAILED"
+                            )
+                        }
+                    }
 
-                _uiState.value = _uiState.value.copy(
-                    seasonal = sea?.items?.distinctBy { it.uid }?.take(6) ?: _uiState.value.seasonal,
-                    topRated = top?.items?.distinctBy { it.uid }?.take(5) ?: _uiState.value.topRated,
-                    mostPopular = pop?.items?.distinctBy { it.uid }?.take(5) ?: _uiState.value.mostPopular
-                )
+                    val popJob = launch {
+                        delay(280L)
+                        try {
+                            val pop = animeRepo.browse(
+                                src,
+                                AnimeFilter(sort = SortOption.POPULARITY),
+                                page = 1,
+                                showAdult = settings.showAdult,
+                                allowFallback = settings.fallbackChain,
+                                forceRefresh = forceRefresh,
+                                priority = RequestPriority.BACKGROUND
+                            )
+                            _uiState.value = _uiState.value.copy(
+                                mostPopularLoading = false,
+                                mostPopularError = null,
+                                mostPopular = pop.items.distinctBy { it.uid }.take(5)
+                            )
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (t: Throwable) {
+                            _uiState.value = _uiState.value.copy(
+                                mostPopularLoading = false,
+                                mostPopularError = t.message?.take(42) ?: "POPULAR FAILED"
+                            )
+                        }
+                    }
+
+                    seaJob.join()
+                    topJob.join()
+                    popJob.join()
+                    wave2Active = false
+                }
+                wave2Job = activeWave2
+                activeWave2.join()
 
                 val net = NetworkMonitor.status.value
                 val dataSaver = settings.resolveDataSaver(net)
@@ -481,17 +648,26 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             } catch (e: CancellationException) {
+                wave2Active = false
                 throw e
             } catch (e: TerminalApiException) {
+                wave2Active = false
                 _uiState.value = _uiState.value.copy(
                     loading = false,
                     refreshing = false,
+                    seasonalLoading = false,
+                    topRatedLoading = false,
+                    mostPopularLoading = false,
                     error = e.terminalMessage
                 )
             } catch (e: Exception) {
+                wave2Active = false
                 _uiState.value = _uiState.value.copy(
                     loading = false,
                     refreshing = false,
+                    seasonalLoading = false,
+                    topRatedLoading = false,
+                    mostPopularLoading = false,
                     error = "ERR NET // ${e.message?.take(64) ?: "FAILED TO LOAD HOME"}"
                 )
             }

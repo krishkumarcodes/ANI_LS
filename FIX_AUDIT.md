@@ -1,10 +1,40 @@
-# FIX_AUDIT — ANI_LS v1.0.5 (Round 3 Reliability, Sources, Filters & Layout Audit)
+# FIX_AUDIT — ANI_LS v1.0.6 (Round 4 Home Sections, Search Failover & Rate-Limit Audit)
 
 > Systematic symptom -> root cause -> fix -> verification audit for the Android (Kotlin + Jetpack Compose + OkHttp + Coil + Room + DataStore) codebase.
 
 ---
 
-## 1. Priority 1 — Why Anime Lists & Posters Were Failing / Showing Zero Traffic
+## 0. Round 4 (`v1.0.6`) — Home Sections Stuck Empty & Search / Browse Stalls
+
+### Root Causes Found in Codebase & Live Provider Probes
+
+1. **AniList 30 req/min Burst Exhaustion & 429 Retry Stalls (`NetworkClient.kt`, `AnimeRepository.kt`)**
+   - **Symptom:** Only `TRENDING NOW` rendered on Home; `THIS SEASON`, `TOP RATED`, `MOST POPULAR`, and Search hung for 20–40+ seconds or failed silently.
+   - **Root Cause:** AniList enforces a strict `30 req/min` ceiling (`x-ratelimit-limit: 30`), while boot pings, Airing Schedule (up to 2 pages), Wave 2 feeds, and 8 lazy category sections in `HomeScreen` fired simultaneously. `ProviderRateLimiter` allowed `BACKGROUND` calls to consume the entire bucket and queued `USER` searches behind sleeping background slots; `executeWithRetry()` also slept up to `20s` per `429` before failing over.
+   - **Fix:**
+     - Reserved exclusive `USER` quota headroom inside `ProviderRateLimiter` (`AL`: 8 of 28, `MAL`: 10 of 56, `KT`: 20 of 220, `SH`: 12 of 80), doubled `BACKGROUND` spacing, prevented slot claiming while sleeping so `USER` requests preempt `BACKGROUND`, and added lock-free `cooldownUntilMs` tracking (`isRateLimited`, `clearRateLimitCooldown`).
+     - Added `failFastOn429` propagation and tightened `okHttp` call timeouts (`11s` call / `5s` connect), caching 429 cooldowns (`5–45s`) and letting `AnimeRepository.orderedCandidates()` route immediately to healthy fallbacks (`Kitsu` / `Shikimori`) on the first attempt when fallback candidates remain.
+
+2. **Dead Jikan Socket Timeout & Shikimori 301 Redirect Overhead (`ProviderRegistry.kt`, `JikanProvider.kt`, `ShikimoriProvider.kt`)**
+   - **Symptom:** Fallback into Jikan or calling `getFilterCatalog()` stalled for up to `42s–168s` when `api.jikan.moe` timed out on connect; Shikimori requests incurred extra `301` redirect hops from `shikimori.one` -> `shikimori.io`.
+   - **Root Cause:** `JikanProvider.getFilterCatalog()` ran 4 sequential calls with default retries without aborting on connect timeouts, and `ProviderRegistry.DEFAULT_SHIKIMORI_BASE` pointed to `https://shikimori.one/api`.
+   - **Fix:** Updated `ProviderRegistry.DEFAULT_SHIKIMORI_BASE` (and origin fallback) to `https://shikimori.io/api`, propagated `maxRetries` & `failFastOn429` across all providers, and aborted `JikanProvider.getFilterCatalog()` immediately on `0 / 408 / 429`.
+
+3. **Home Wave 2 All-or-Nothing Await & Early Skeleton Clearing (`HomeViewModel.kt`, `HomeScreen.kt`)**
+   - **Symptom:** If any of `THIS SEASON`, `TOP RATED`, or `MOST POPULAR` timed out or hit `429`, Wave 2 stayed blank with no retry button and `state.loading = false` hid skeletons while feeds were still in flight; 8 lazy categories simultaneously contended via `Semaphore(2)`.
+   - **Fix:** Detached Airing Schedule (`maxPages = 1` on Home) so it never delays `TRENDING NOW` or Wave 2; split Wave 2 into 3 staggered independent coroutines with per-section `Loading` / `Error` flags + `retryHomeSection(...)`; serialized lazy dynamic category loads (`Semaphore(1)` gated behind Wave 2); and added inline `[ RETRY ]` controls in `HomeScreen.kt`.
+
+4. **Search Stomped by Browse, View-Mode Toggles & Live Catalog Blocking (`FindViewModel.kt`, `FindScreen.kt`, `KitsuProvider.kt`)**
+   - **Symptom:** Typing or submitting a query stalled behind background catalog/browse requests, and toggling `GRID | LIST | TABLE` or `2C | 3C` triggered full API reloads because `defaultViewMode` and `gridColumns` lived inside `FindPrefsKey`.
+   - **Fix:** Split display prefs (`defaultViewMode`, `findGridColumns`) out of `FindPrefsKey`, seeded `StaticFilterCatalog` immediately before async live catalog refresh, canceled `browseJob` whenever Search/Filters execute, made browse feeds emit incrementally with `filter.isEmpty` guards, and preserved explicit sort parameters alongside Kitsu `filter[text]`.
+
+5. **Round 4 Verification (`v1.0.6`):**
+   - `./gradlew :app:testDebugUnitTest`: **30 / 30 passed** (including new tests for 429 cooldown failover ordering, `HomeViewModel` Wave 2 state completion, and `FindViewModel` view-mode toggle preservation & static catalog seeding).
+   - `./gradlew :app:archiveStableApk`: Archived `apk/ANI_LS-v1.0.6-stable.apk` (`versionCode: 7`, `versionName: "1.0.6"`, `21M`, SHA-256: `a811602d11e84229160e58248fdeaf072440ceebe93335ace5c069aa5de6265f`).
+
+---
+
+## 1. Priority 1 — Why Anime Lists & Posters Were Failing / Showing Zero Traffic (v1.0.5)
 
 ### Root Causes Found in Codebase
 

@@ -104,12 +104,14 @@ object AniListProvider {
         perPage: Int = 20,
         showAdult: Boolean = false,
         priority: RequestPriority = RequestPriority.USER,
-        bypassDedupe: Boolean = false
+        bypassDedupe: Boolean = false,
+        maxRetries: Int = 1,
+        failFastOn429: Boolean = false
     ): PageResult<Anime> {
         // Studio search redirects through studio lookup so tapping any studio on Detail finds its catalog
         val studioQuery = filter.studio?.trim()
         if (!studioQuery.isNullOrBlank()) {
-            return browseByStudio(studioQuery, page, perPage, showAdult, priority)
+            return browseByStudio(studioQuery, page, perPage, showAdult, priority, maxRetries, failFastOn429)
         }
 
         val vars = JSONObject()
@@ -197,10 +199,12 @@ object AniListProvider {
         val raw = NetworkClient.postJson(
             url = endpoint(),
             bodyJson = payload,
+            maxRetries = maxRetries,
             bypassDedupe = bypassDedupe,
             source = AnimeSource.ANILIST,
             endpointLabel = label,
-            priority = priority
+            priority = priority,
+            failFastOn429 = failFastOn429
         )
         return withContext(Dispatchers.Default) { parsePageMedia(raw, showAdult) }
     }
@@ -216,7 +220,9 @@ object AniListProvider {
         page: Int,
         perPage: Int,
         showAdult: Boolean,
-        priority: RequestPriority
+        priority: RequestPriority,
+        maxRetries: Int = 1,
+        failFastOn429: Boolean = false
     ): PageResult<Anime> {
         val query = """
             query (${'$'}search: String, ${'$'}page: Int, ${'$'}perPage: Int) {
@@ -236,9 +242,11 @@ object AniListProvider {
         val raw = NetworkClient.postJson(
             url = endpoint(),
             bodyJson = JSONObject().put("query", query).put("variables", vars).toString(),
+            maxRetries = maxRetries,
             source = AnimeSource.ANILIST,
             endpointLabel = "studio:$studioName",
-            priority = priority
+            priority = priority,
+            failFastOn429 = failFastOn429
         )
         return withContext(Dispatchers.Default) {
             val data = extractDataObject(raw)
@@ -452,7 +460,10 @@ object AniListProvider {
     suspend fun getAiringSchedule(
         startEpochSec: Long,
         endEpochSec: Long,
-        showAdult: Boolean = false
+        showAdult: Boolean = false,
+        maxPages: Int = 2,
+        maxRetries: Int = 1,
+        failFastOn429: Boolean = false
     ): List<AiringScheduleItem> {
         val query = """
             query (${'$'}start: Int, ${'$'}end: Int, ${'$'}page: Int) {
@@ -480,7 +491,7 @@ object AniListProvider {
         """.trimIndent()
 
         val results = mutableListOf<AiringScheduleItem>()
-        for (page in 1..2) {
+        for (page in 1..maxPages.coerceIn(1, 2)) {
             val vars = JSONObject()
                 .put("start", startEpochSec.toInt())
                 .put("end", endEpochSec.toInt())
@@ -489,9 +500,11 @@ object AniListProvider {
             val raw = NetworkClient.postJson(
                 url = endpoint(),
                 bodyJson = payload,
+                maxRetries = maxRetries,
                 source = AnimeSource.ANILIST,
                 endpointLabel = "schedule:p$page",
-                priority = RequestPriority.USER
+                priority = RequestPriority.USER,
+                failFastOn429 = failFastOn429
             )
             val hasNext = withContext(Dispatchers.Default) {
                 val data = extractDataObject(raw)

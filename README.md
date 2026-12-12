@@ -13,8 +13,8 @@
   <a href="https://github.com/krishkumarcodes/ANI_LS/releases/latest">
     <img src="https://img.shields.io/github/v/release/krishkumarcodes/ANI_LS?label=STABLE%20RELEASE&color=C63D14&labelColor=0E0E0C&style=for-the-badge" alt="Latest Release" />
   </a>
-  <a href="https://github.com/krishkumarcodes/ANI_LS/releases/download/v1.0.5/ANI_LS-v1.0.5-stable.apk">
-    <img src="https://img.shields.io/badge/DOWNLOAD-APK%20v1.0.5-25592E?style=for-the-badge&logo=android&logoColor=white&labelColor=0E0E0C" alt="Download APK v1.0.5" />
+  <a href="https://github.com/krishkumarcodes/ANI_LS/releases/download/v1.0.6/ANI_LS-v1.0.6-stable.apk">
+    <img src="https://img.shields.io/badge/DOWNLOAD-APK%20v1.0.6-25592E?style=for-the-badge&logo=android&logoColor=white&labelColor=0E0E0C" alt="Download APK v1.0.6" />
   </a>
   <a href="./LICENSE">
     <img src="https://img.shields.io/github/license/krishkumarcodes/ANI_LS?label=LICENSE&color=1A1A17&labelColor=E4E0D3&style=for-the-badge" alt="MIT License" />
@@ -67,11 +67,11 @@ Most anime tracking apps feel like ad-heavy feeds wrapped around a single fragil
     <td align="center" width="320">
       <br/>
       <strong>LATEST STABLE BUILD</strong><br/>
-      <code>v1.0.5</code> · Android 7.0+ (API 24–36)<br/><br/>
-      <a href="https://github.com/krishkumarcodes/ANI_LS/releases/download/v1.0.5/ANI_LS-v1.0.5-stable.apk">
-        <img src="https://img.shields.io/badge/%E2%AC%87%20%20GET%20STABLE%20APK-v1.0.5%20(22%20MB)-C63D14?style=for-the-badge&labelColor=0E0E0C" alt="Download Stable APK v1.0.5" />
+      <code>v1.0.6</code> · Android 7.0+ (API 24–36)<br/><br/>
+      <a href="https://github.com/krishkumarcodes/ANI_LS/releases/download/v1.0.6/ANI_LS-v1.0.6-stable.apk">
+        <img src="https://img.shields.io/badge/%E2%AC%87%20%20GET%20STABLE%20APK-v1.0.6%20(21%20MB)-C63D14?style=for-the-badge&labelColor=0E0E0C" alt="Download Stable APK v1.0.6" />
       </a><br/><br/>
-      <a href="./apk/ANI_LS-v1.0.5-stable.apk">Repo APK (<code>apk/ANI_LS-v1.0.5-stable.apk</code>)</a><br/>
+      <a href="./apk/ANI_LS-v1.0.6-stable.apk">Repo APK (<code>apk/ANI_LS-v1.0.6-stable.apk</code>)</a><br/>
       <a href="./CHANGELOG.md">Changelog</a> · <a href="./FIX_AUDIT.md">Fix Audit</a> · <a href="./UI_AUDIT.md">UI Audit</a> · <a href="./OPTIMIZATION_AUDIT.md">Perf Audit</a>
       <br/><br/>
     </td>
@@ -88,8 +88,14 @@ Most anime tracking apps feel like ad-heavy feeds wrapped around a single fragil
         </thead>
         <tbody>
           <tr>
-            <td><code>v1.0.5</code></td>
+            <td><code>v1.0.6</code></td>
             <td><strong><code>STABLE</code></strong></td>
+            <td><a href="./apk/ANI_LS-v1.0.6-stable.apk"><code>ANI_LS-v1.0.6-stable.apk</code></a></td>
+            <td><a href="./CHANGELOG.md">Home Sections, Search Speed &amp; 429/Timeout Failover Fixes</a></td>
+          </tr>
+          <tr>
+            <td><code>v1.0.5</code></td>
+            <td><code>ARCHIVED</code></td>
             <td><a href="./apk/ANI_LS-v1.0.5-stable.apk"><code>ANI_LS-v1.0.5-stable.apk</code></a></td>
             <td><a href="./CHANGELOG.md">4th Source (Shikimori), Self-Test/Recover, 18+ Blur &amp; Catalog</a></td>
           </tr>
@@ -135,7 +141,7 @@ Most anime tracking apps feel like ad-heavy feeds wrapped around a single fragil
 
 ## 🎨 Palettes & Typography
 
-Every palette in `v1.0.5` ships with verified **WCAG 2.1 AA (`>= 4.5:1`)** text & inverted selection contrast tokens (`selBg` / `selFg` / `selSub` / `accentText`), enforced automatically by unit tests.
+Every palette in `v1.0.6` ships with verified **WCAG 2.1 AA (`>= 4.5:1`)** text & inverted selection contrast tokens (`selBg` / `selFg` / `selSub` / `accentText`), enforced automatically by unit tests.
 
 <div align="center">
   <img src="./assets/themes-preview.svg" alt="ANI_LS 8 Themes Preview" width="100%" />
@@ -254,7 +260,7 @@ Zero API keys, zero accounts, zero tracking. Every screen runs on top of `AnimeR
 | **AniList** `[AL]` | GraphQL (`graphql.anilist.co`) | `<= 30/min` token bucket, `Retry-After` jitter backoff, minimal `LIST_CARD_FIELDS` |
 | **Jikan / MAL** `[MAL]` | REST v4 (`api.jikan.moe/v4`) | `>= 400ms` spacing, lazy Detail sub-calls (episodes, pictures, themes), lenient item parser |
 | **Kitsu** `[KT]` | JSON:API (`kitsu.io/api/edge`) | `<= 5/s` bucket, sparse `fields[anime]`, hyphenated slug normalization &amp; MAL ID mapping |
-| **Shikimori** `[SH]` | REST v1 (`shikimori.one/api`) | `<= 5/s` &amp; `<= 90/min`, MAL-linked IDs, calendar/roles/genres, `censored` 18+ gating |
+| **Shikimori** `[SH]` | REST v1 (`shikimori.io/api`) | `<= 5/s` &amp; `<= 90/min`, MAL-linked IDs, calendar/roles/genres, `censored` 18+ gating |
 | **AnimeThemes** | REST (`api.animethemes.moe`) | 7-day cached OP/ED enrichment with safe `[ OPEN ↗ ]` browser links |
 | **trace.moe** | Multipart REST (`api.trace.moe`) | Optional `FND` screenshot search via zero-permission Android Photo Picker |
 

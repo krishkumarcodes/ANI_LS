@@ -109,6 +109,7 @@ class ExampleRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         NetworkMonitor.init(context)
         HttpDebugLog.setMockFailMode(MockFailMode.OFF)
+        NetworkClient.clearRateLimitCooldown()
         HttpDebugLog.clear()
         db = Room.inMemoryDatabaseBuilder(context, AniLsDatabase::class.java)
             .allowMainThreadQueries()
@@ -123,6 +124,7 @@ class ExampleRobolectricTest {
     @After
     fun teardown() {
         HttpDebugLog.setMockFailMode(MockFailMode.OFF)
+        NetworkClient.clearRateLimitCooldown()
         db.close()
     }
 
@@ -904,5 +906,107 @@ class ExampleRobolectricTest {
         val merged = vm.mergeSectionFields(base, themesUpdate, DetailSection.THEMES)
         assertEquals(1, merged.scoreDistribution.size)
         assertEquals("Tank! - Seatbelts", merged.themes?.openings?.firstOrNull())
+    }
+
+    @Test
+    fun `rate limit cooldown deprioritizes throttled source in orderedCandidates until cleared`() = runTest {
+        val animeRepo = AnimeRepository(db.apiCacheDao())
+        animeRepo.updateSettingsSnapshot(
+            AppSettings(
+                primarySource = AnimeSource.ANILIST,
+                providerOrder = listOf(
+                    AnimeSource.ANILIST,
+                    AnimeSource.KITSU,
+                    AnimeSource.SHIKIMORI,
+                    AnimeSource.JIKAN
+                )
+            )
+        )
+        assertEquals(AnimeSource.ANILIST, animeRepo.orderedCandidates(AnimeSource.ANILIST, allowFallback = true, forceRefresh = false).first())
+
+        HttpDebugLog.setMockFailMode(MockFailMode.RATE_LIMIT_429)
+        var code = -1
+        try {
+            NetworkClient.getString(
+                "https://graphql.anilist.co/cooldown-test",
+                source = AnimeSource.ANILIST,
+                failFastOn429 = true
+            )
+        } catch (e: TerminalApiException) {
+            code = e.code
+        }
+        assertEquals(429, code)
+        assertTrue(NetworkClient.isRateLimited(AnimeSource.ANILIST))
+
+        val reordered = animeRepo.orderedCandidates(AnimeSource.ANILIST, allowFallback = true, forceRefresh = false)
+        assertEquals(AnimeSource.KITSU, reordered.first())
+        assertEquals(AnimeSource.ANILIST, reordered.last())
+
+        animeRepo.resetSourceHealth(AnimeSource.ANILIST)
+        assertFalse(NetworkClient.isRateLimited(AnimeSource.ANILIST))
+        assertEquals(
+            AnimeSource.ANILIST,
+            animeRepo.orderedCandidates(AnimeSource.ANILIST, allowFallback = true, forceRefresh = false).first()
+        )
+    }
+
+    @Test
+    fun `home view model clears wave2 loading states on failure without wiping cached trending`() = runTest {
+        NetworkMonitor.setStatusForTest(NetworkStatusState(isOnline = false, isWifi = false))
+        HttpDebugLog.setMockFailMode(MockFailMode.SERVER_500)
+        val app = ApplicationProvider.getApplicationContext<AniLsApplication>()
+        val vm = com.example.ui.viewmodel.HomeViewModel(app)
+
+        vm.loadHome(sourceOverride = AnimeSource.ANILIST, forceRefresh = true)
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (System.currentTimeMillis() < deadline) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            val cur = vm.uiState.value
+            if (!cur.loading && !cur.seasonalLoading && !cur.topRatedLoading && !cur.mostPopularLoading) {
+                break
+            }
+            Thread.sleep(30L)
+        }
+
+        val st = vm.uiState.value
+        assertFalse(st.loading)
+        assertFalse(st.seasonalLoading)
+        assertFalse(st.topRatedLoading)
+        assertFalse(st.mostPopularLoading)
+        assertEquals(AnimeSource.ANILIST, st.activeSource)
+    }
+
+    @Test
+    fun `find view model seeds static catalog preserves active query across viewMode toggles and executes search`() = runTest {
+        NetworkMonitor.setStatusForTest(NetworkStatusState(isOnline = false, isWifi = false))
+        HttpDebugLog.setMockFailMode(MockFailMode.SERVER_500)
+        val app = ApplicationProvider.getApplicationContext<AniLsApplication>()
+        val vm = com.example.ui.viewmodel.FindViewModel(app)
+
+        vm.ensureCatalogLoaded()
+        val catDeadline = System.currentTimeMillis() + 3_000L
+        while (System.currentTimeMillis() < catDeadline && vm.uiState.value.genres.isEmpty()) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            Thread.sleep(25L)
+        }
+        assertTrue(vm.uiState.value.genres.isNotEmpty())
+        assertTrue(vm.uiState.value.filterCatalog.isNotEmpty())
+
+        vm.submitSearch("Frieren")
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        assertEquals("Frieren", vm.uiState.value.filter.query)
+
+        vm.setViewMode(com.example.data.model.ViewMode.LIST)
+        vm.setGridColumns(3)
+        val toggleDeadline = System.currentTimeMillis() + 2_000L
+        while (System.currentTimeMillis() < toggleDeadline) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            if (vm.uiState.value.viewMode == com.example.data.model.ViewMode.LIST && vm.uiState.value.gridColumns == 3) break
+            Thread.sleep(20L)
+        }
+
+        assertEquals(com.example.data.model.ViewMode.LIST, vm.uiState.value.viewMode)
+        assertEquals(3, vm.uiState.value.gridColumns)
+        assertEquals("Frieren", vm.uiState.value.filter.query)
     }
 }

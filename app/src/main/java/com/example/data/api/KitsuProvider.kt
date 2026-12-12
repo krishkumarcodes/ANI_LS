@@ -65,10 +65,12 @@ object KitsuProvider {
         limit: Int = 20,
         showAdult: Boolean = false,
         priority: RequestPriority = RequestPriority.USER,
-        bypassDedupe: Boolean = false
+        bypassDedupe: Boolean = false,
+        maxRetries: Int = 1,
+        failFastOn429: Boolean = false
     ): PageResult<Anime> {
         if (filter.isEmpty && page == 1) {
-            return getTrending(limit, showAdult, priority, bypassDedupe)
+            return getTrending(limit, showAdult, priority, bypassDedupe, maxRetries, failFastOn429)
         }
         val offset = (page - 1) * limit
         val params = mutableListOf(
@@ -101,7 +103,7 @@ object KitsuProvider {
             val slugs = includeCats.map { toCategorySlug(it) }
             params.add("filter[categories]=${URLEncoder.encode(slugs.joinToString(","), "UTF-8")}")
         }
-        if (combinedText.isBlank()) {
+        if (combinedText.isBlank() || filter.sort != SortOption.TRENDING) {
             val sort = when (filter.sort) {
                 SortOption.TRENDING -> "-userCount"
                 SortOption.POPULARITY -> "popularityRank"
@@ -116,10 +118,12 @@ object KitsuProvider {
         val raw = NetworkClient.getString(
             url = "${baseUrl()}/anime?${params.joinToString("&")}",
             headers = headers,
+            maxRetries = maxRetries,
             bypassDedupe = bypassDedupe,
             source = AnimeSource.KITSU,
             endpointLabel = label,
-            priority = priority
+            priority = priority,
+            failFastOn429 = failFastOn429
         )
         return withContext(Dispatchers.Default) {
             val parsed = parseAnimeList(raw, limit)
@@ -149,15 +153,19 @@ object KitsuProvider {
         limit: Int = 20,
         showAdult: Boolean = false,
         priority: RequestPriority = RequestPriority.USER,
-        bypassDedupe: Boolean = false
+        bypassDedupe: Boolean = false,
+        maxRetries: Int = 1,
+        failFastOn429: Boolean = false
     ): PageResult<Anime> {
         val raw = NetworkClient.getString(
             url = "${baseUrl()}/trending/anime?limit=$limit&$LIST_SPARSE_FIELDS",
             headers = headers,
+            maxRetries = maxRetries,
             bypassDedupe = bypassDedupe,
             source = AnimeSource.KITSU,
             endpointLabel = "trending",
-            priority = priority
+            priority = priority,
+            failFastOn429 = failFastOn429
         )
         return withContext(Dispatchers.Default) {
             val parsed = parseAnimeList(raw, limit)
