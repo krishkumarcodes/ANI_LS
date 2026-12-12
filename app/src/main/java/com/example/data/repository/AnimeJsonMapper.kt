@@ -59,6 +59,7 @@ object AnimeJsonMapper {
         if (a.startDate != null) put("startDate", a.startDate)
         if (a.endDate != null) put("endDate", a.endDate)
         if (a.ageRating != null) put("ageRating", a.ageRating)
+        put("isAdult", a.isAdult)
         if (a.sourceMaterial != null) put("sourceMaterial", a.sourceMaterial)
         if (a.countryOfOrigin != null) put("countryOfOrigin", a.countryOfOrigin)
         put("synonyms", JSONArray(a.synonyms))
@@ -146,6 +147,17 @@ object AnimeJsonMapper {
             put("themes", JSONObject().apply {
                 put("openings", JSONArray(a.themes.openings))
                 put("endings", JSONArray(a.themes.endings))
+                if (a.themes.animeThemesSlug != null) put("slug", a.themes.animeThemesSlug)
+                put("rich", JSONArray().apply {
+                    a.themes.richItems.forEach { r ->
+                        put(JSONObject().apply {
+                            put("slot", r.slot)
+                            put("title", r.title)
+                            if (r.artist != null) put("artist", r.artist)
+                            if (r.openUrl != null) put("url", r.openUrl)
+                        })
+                    }
+                })
             })
         }
     }
@@ -193,6 +205,7 @@ object AnimeJsonMapper {
             startDate = o.optString("startDate").takeIf { it.isNotBlank() && it != "null" },
             endDate = o.optString("endDate").takeIf { it.isNotBlank() && it != "null" },
             ageRating = o.optString("ageRating").takeIf { it.isNotBlank() && it != "null" },
+            isAdult = o.optBoolean("isAdult", false),
             sourceMaterial = o.optString("sourceMaterial").takeIf { it.isNotBlank() && it != "null" },
             countryOfOrigin = o.optString("countryOfOrigin").takeIf { it.isNotBlank() && it != "null" },
             synonyms = jsonStringList(o.optJSONArray("synonyms")),
@@ -293,9 +306,23 @@ object AnimeJsonMapper {
                 }.filter { it.rank > 0 }
             }.orEmpty(),
             themes = o.optJSONObject("themes")?.let { th ->
+                val richArr = th.optJSONArray("rich")
+                val rich = if (richArr != null) {
+                    List(richArr.length()) { idx ->
+                        val ro = richArr.optJSONObject(idx)
+                        com.example.data.model.ThemeSongItem(
+                            slot = ro?.optString("slot").orEmpty(),
+                            title = ro?.optString("title").orEmpty(),
+                            artist = ro?.optString("artist")?.takeIf { it.isNotBlank() && it != "null" },
+                            openUrl = ro?.optString("url")?.takeIf { it.isNotBlank() && it != "null" }
+                        )
+                    }.filter { it.title.isNotBlank() }
+                } else emptyList()
                 AnimeThemes(
                     openings = jsonStringList(th.optJSONArray("openings")),
-                    endings = jsonStringList(th.optJSONArray("endings"))
+                    endings = jsonStringList(th.optJSONArray("endings")),
+                    richItems = rich,
+                    animeThemesSlug = th.optString("slug").takeIf { it.isNotBlank() && it != "null" }
                 )
             }
         )
@@ -365,6 +392,7 @@ object AnimeJsonMapper {
         if (s.anilistScore != null) put("al", s.anilistScore)
         if (s.malScore != null) put("mal", s.malScore)
         if (s.kitsuScore != null) put("kt", s.kitsuScore)
+        if (s.shikimoriScore != null) put("sh", s.shikimoriScore)
     }.toString()
 
     fun jsonToCrossScores(raw: String): CrossSourceScores {
@@ -373,6 +401,7 @@ object AnimeJsonMapper {
             anilistScore = if (o.has("al")) o.optDouble("al", Double.NaN).takeIf { !it.isNaN() } else null,
             malScore = if (o.has("mal")) o.optDouble("mal", Double.NaN).takeIf { !it.isNaN() } else null,
             kitsuScore = if (o.has("kt")) o.optDouble("kt", Double.NaN).takeIf { !it.isNaN() } else null,
+            shikimoriScore = if (o.has("sh")) o.optDouble("sh", Double.NaN).takeIf { !it.isNaN() } else null,
             loading = false,
             requested = true
         )

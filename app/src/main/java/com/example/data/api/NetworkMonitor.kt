@@ -16,12 +16,15 @@ object NetworkMonitor {
 
     @Volatile
     private var initialized = false
+    @Volatile
+    private var appContext: Context? = null
 
     fun setStatusForTest(state: NetworkStatusState) {
         _status.value = state
     }
 
     fun init(context: Context) {
+        appContext = context.applicationContext
         if (initialized) return
         initialized = true
         runCatching {
@@ -36,14 +39,43 @@ object NetworkMonitor {
         }
     }
 
+    /**
+     * Re-checks live connectivity on user actions / recovery.
+     * Note: NetworkMonitor is strictly advisory; requests still attempt real sockets
+     * because VPNs, Private DNS, or Android emulators can falsely report offline/unvalidated caps.
+     */
+    fun reprobe(context: Context? = appContext) {
+        val ctx = context ?: return
+        runCatching {
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            refresh(cm)
+        }
+    }
+
+    fun markLikelyOnlineFromSocketSuccess() {
+        val cur = _status.value
+        if (!cur.isOnline) {
+            _status.value = cur.copy(isOnline = true)
+        }
+    }
+
     private fun refresh(cm: ConnectivityManager) {
         runCatching {
             val active = cm.activeNetwork
             val caps = if (active != null) cm.getNetworkCapabilities(active) else null
-            val online = caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            val wifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true ||
-                caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
-            val metered = cm.isActiveNetworkMetered
+            // Unknown/null caps stays optimistic for Data Saver & online hints so we never silently suppress loads
+            val online = if (caps != null) {
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            } else {
+                false
+            }
+            val wifi = if (caps != null) {
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+            } else {
+                true
+            }
+            val metered = if (caps != null) cm.isActiveNetworkMetered else false
             val sysSaver = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 cm.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
             } else false

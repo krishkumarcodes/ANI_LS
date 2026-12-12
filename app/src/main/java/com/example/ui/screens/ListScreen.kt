@@ -384,7 +384,7 @@ fun ListScreen(
                         }
                     }
                     ViewMode.LIST -> {
-                        items(filtered, key = { it.uid }) { entry ->
+                        items(filtered.distinctBy { it.uid }, key = { it.uid }) { entry ->
                             LibraryListItemRow(
                                 entry = entry,
                                 titleLang = settings.titleLanguage,
@@ -431,7 +431,7 @@ fun ListScreen(
                                 }
                             }
                         }
-                        items(filtered, key = { it.uid }) { entry ->
+                        items(filtered.distinctBy { it.uid }, key = { it.uid }) { entry ->
                             val title = entry.displayTitle(settings.titleLanguage)
                             val epCur = entry.episodesWatched.toString().padStart(2, '0')
                             val epTot = TuiFormatters.formatEpisodes(entry.totalEpisodes)
@@ -705,6 +705,7 @@ private fun LibraryListItemRow(
                 url = entry.posterSmall.ifBlank { entry.posterMedium.ifBlank { entry.posterLarge } },
                 targetWidthDp = 48,
                 isPinnedOffline = true,
+                isAdult = entry.genres.any { it.equals("Hentai", true) || it.equals("Erotica", true) },
                 title = title,
                 coverColorHex = entry.posterColor,
                 modifier = Modifier.size(width = 48.dp, height = 68.dp)

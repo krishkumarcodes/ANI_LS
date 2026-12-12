@@ -91,15 +91,17 @@ fun AniLsTheme(
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
-            val window = (view.context as? Activity)?.window
-            if (window != null) {
-                @Suppress("DEPRECATION")
-                window.statusBarColor = tuiColors.bg.toArgb()
-                @Suppress("DEPRECATION")
-                window.navigationBarColor = tuiColors.surface.toArgb()
-                WindowCompat.getInsetsController(window, view).apply {
-                    isAppearanceLightStatusBars = !tuiColors.isDark
-                    isAppearanceLightNavigationBars = !tuiColors.isDark
+            runCatching {
+                val window = (view.context as? Activity)?.window
+                if (window != null) {
+                    @Suppress("DEPRECATION")
+                    window.statusBarColor = tuiColors.bg.toArgb()
+                    @Suppress("DEPRECATION")
+                    window.navigationBarColor = tuiColors.surface.toArgb()
+                    WindowCompat.getInsetsController(window, view).apply {
+                        isAppearanceLightStatusBars = !tuiColors.isDark
+                        isAppearanceLightNavigationBars = !tuiColors.isDark
+                    }
                 }
             }
         }

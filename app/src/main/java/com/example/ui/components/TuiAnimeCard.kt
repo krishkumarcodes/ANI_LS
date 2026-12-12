@@ -67,6 +67,7 @@ fun TuiAnimeGridCard(
                 poster = anime.poster,
                 targetWidthDp = if (compactColumns >= 3) 110 else 160,
                 isPinnedOffline = libraryEntry != null,
+                isAdult = anime.resolvedIsAdult,
                 title = title,
                 coverColorHex = anime.poster.color,
                 showBorder = false,
@@ -125,6 +126,23 @@ fun TuiAnimeGridCard(
                         text = "● AIR",
                         style = type.microLabel,
                         color = colors.accentText
+                    )
+                }
+            }
+
+            // Bottom-left 18+ badge when adult-flagged
+            if (anime.resolvedIsAdult) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(4.dp)
+                        .background(colors.err, RoundedCornerShape(1.dp))
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "18+",
+                        style = type.microLabel,
+                        color = colors.bg
                     )
                 }
             }
@@ -258,6 +276,7 @@ fun TuiAnimeListRow(
             poster = anime.poster,
             targetWidthDp = 48,
             isPinnedOffline = libraryEntry != null,
+            isAdult = anime.resolvedIsAdult,
             title = title,
             coverColorHex = anime.poster.color,
             modifier = Modifier.size(width = 48.dp, height = 68.dp)
@@ -266,13 +285,29 @@ fun TuiAnimeListRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text(
-                text = title,
-                style = type.body,
-                color = colors.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = type.body,
+                    color = colors.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (anime.resolvedIsAdult) {
+                    Text(
+                        text = "18+",
+                        style = type.microLabel,
+                        color = colors.bg,
+                        modifier = Modifier
+                            .background(colors.err, RoundedCornerShape(1.dp))
+                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                    )
+                }
+            }
             val meta = listOfNotNull(
                 anime.format?.let { TuiFormatters.formatMediaType(it) },
                 anime.year?.toString(),

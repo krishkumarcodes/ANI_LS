@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -229,16 +230,18 @@ fun TuiCommandBar(
                         }
                     ),
                     decorationBox = { inner ->
-                        if (input.isEmpty()) {
-                            Text(
-                                text = "type a command…",
-                                style = type.bodyCompact,
-                                color = colors.inkDim,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (input.isEmpty()) {
+                                Text(
+                                    text = "type a command…",
+                                    style = type.bodyCompact,
+                                    color = colors.inkDim,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            inner()
                         }
-                        inner()
                     },
                     modifier = Modifier
                         .weight(1f)

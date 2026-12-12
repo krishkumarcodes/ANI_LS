@@ -75,12 +75,13 @@ data class AnimeTag(
     val name: String,
     val category: String = "",
     val rank: Int = 0,
-    val isMediaSpoiler: Boolean = false
+    val isMediaSpoiler: Boolean = false,
+    val isAdult: Boolean = false
 )
 
 data class FilterCatalogItem(
     val name: String,
-    val category: String = "Genre",
+    val category: String = "GENRES",
     val slug: String? = null,
     val isAdult: Boolean = false
 )
@@ -106,9 +107,18 @@ data class AnimeRankingItem(
     val context: String
 )
 
+data class ThemeSongItem(
+    val slot: String,
+    val title: String,
+    val artist: String? = null,
+    val openUrl: String? = null
+)
+
 data class AnimeThemes(
     val openings: List<String> = emptyList(),
-    val endings: List<String> = emptyList()
+    val endings: List<String> = emptyList(),
+    val richItems: List<ThemeSongItem> = emptyList(),
+    val animeThemesSlug: String? = null
 )
 
 data class AnimeCharacter(
@@ -126,7 +136,8 @@ data class AnimeRelation(
     val source: AnimeSource,
     val title: String,
     val coverUrl: String?,
-    val format: String?
+    val format: String?,
+    val isAdult: Boolean = false
 )
 
 data class AnimeRecommendation(
@@ -134,7 +145,8 @@ data class AnimeRecommendation(
     val source: AnimeSource,
     val title: String,
     val coverUrl: String?,
-    val score: Double?
+    val score: Double?,
+    val isAdult: Boolean = false
 )
 
 data class AnimeEpisode(
@@ -184,6 +196,7 @@ data class Anime(
     val startDate: String? = null,
     val endDate: String? = null,
     val ageRating: String? = null,
+    val isAdult: Boolean = false,
     val sourceMaterial: String? = null,
     val countryOfOrigin: String? = null,
     val synonyms: List<String> = emptyList(),
@@ -205,7 +218,14 @@ data class Anime(
     val statusDistribution: List<AnimeStatusDist> = emptyList(),
     val rankings: List<AnimeRankingItem> = emptyList(),
     val themes: AnimeThemes? = null
-)
+) {
+    val resolvedIsAdult: Boolean
+        get() = isAdult ||
+            ageRating.equals("R18", ignoreCase = true) ||
+            ageRating.equals("Rx", ignoreCase = true) ||
+            ageRating?.contains("Hentai", ignoreCase = true) == true ||
+            genres.any { it.equals("Hentai", ignoreCase = true) || it.equals("Erotica", ignoreCase = true) }
+}
 
 data class AiringScheduleItem(
     val anime: Anime,
@@ -217,9 +237,52 @@ data class CrossSourceScores(
     val anilistScore: Double? = null,
     val malScore: Double? = null,
     val kitsuScore: Double? = null,
+    val shikimoriScore: Double? = null,
     val loading: Boolean = false,
     val requested: Boolean = false
 )
+
+data class TraceMoeMatch(
+    val anilistId: Int,
+    val malId: Int?,
+    val title: String,
+    val episode: Int?,
+    val fromSeconds: Double,
+    val similarity: Double,
+    val previewImageUrl: String?,
+    val isAdult: Boolean = false
+)
+
+data class SelfTestCheckResult(
+    val id: String,
+    val label: String,
+    val passed: Boolean,
+    val httpCode: Int,
+    val durationMs: Long,
+    val bytes: Int,
+    val itemsCount: Int,
+    val errorNote: String? = null
+)
+
+data class SelfTestReport(
+    val ranAtMs: Long,
+    val checks: List<SelfTestCheckResult>
+) {
+    val anyPassed: Boolean get() = checks.any { it.passed }
+    val allPassed: Boolean get() = checks.isNotEmpty() && checks.all { it.passed }
+
+    fun toCopyableText(): String = buildString {
+        appendLine("ANI_LS DIAGNOSTIC SELF-TEST REPORT")
+        appendLine("==================================")
+        checks.forEach { c ->
+            val st = if (c.passed) "PASS" else "FAIL"
+            appendLine("[$st] ${c.label} | HTTP ${c.httpCode} | ${c.durationMs}ms | ${c.bytes}B | items=${c.itemsCount}")
+            if (!c.errorNote.isNullOrBlank()) {
+                appendLine("       NOTE: ${c.errorNote}")
+            }
+        }
+    }.trim()
+}
 
 data class NetworkStatusState(
     val isOnline: Boolean = true,
@@ -278,7 +341,8 @@ data class PageResult<T>(
     val actualSource: AnimeSource,
     val isFallback: Boolean = false,
     val isCachedOffline: Boolean = false,
-    val totalCount: Int? = null
+    val totalCount: Int? = null,
+    val dropWarning: String? = null
 )
 
 data class LibraryEntry(
@@ -332,6 +396,7 @@ data class LibraryEntry(
         durationMin = durationMin,
         season = season,
         year = year,
+        isAdult = genres.any { it.equals("Hentai", true) || it.equals("Erotica", true) },
         genres = genres,
         studios = studios
     )

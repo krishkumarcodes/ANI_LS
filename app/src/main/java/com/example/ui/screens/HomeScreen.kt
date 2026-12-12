@@ -250,7 +250,29 @@ fun HomeScreen(
                 item {
                     TuiErrorBanner(
                         message = state.error!!,
-                        onRetry = { homeViewModel.refresh() }
+                        onRetry = { homeViewModel.refresh() },
+                        onSwitchSource = { homeViewModel.tryAnotherSource() }
+                    )
+                }
+            }
+
+            if (state.autoRecoverNote != null) {
+                item {
+                    Text(
+                        text = "> ${state.autoRecoverNote}",
+                        style = type.microLabel,
+                        color = colors.accentText
+                    )
+                }
+            }
+
+            if (!state.loading && state.trending.isEmpty() && state.seasonal.isEmpty() && state.error == null) {
+                item {
+                    TuiAsciiEmpty(
+                        title = "NO FEED ITEMS RETURNED",
+                        subtitle = "Source ${state.actualSource.displayName} returned 0 titles. Retry or switch source.",
+                        actionLabel = "TRY ANOTHER SOURCE",
+                        onAction = { homeViewModel.tryAnotherSource() }
                     )
                 }
             }
@@ -599,7 +621,7 @@ private fun HomeSectionRenderer(
                     )
                 } else {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(watchingList, key = { it.uid }) { entry ->
+                        items(watchingList.distinctBy { it.uid }, key = { it.uid }) { entry ->
                             val airing = airingByUid[entry.uid]
                             val nextEpNum = entry.episodesWatched + 1
                             val unairedCountdown = if (airing != null && airing.episode == nextEpNum && airing.airingAtSeconds > nowMs / 1000L) {
@@ -703,7 +725,7 @@ private fun HomeSectionRenderer(
                     TuiSkeletonBlock(height = 170.dp)
                 } else {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(state.trending, key = { it.uid }) { anime ->
+                        items(state.trending.distinctBy { it.uid }, key = { it.uid }) { anime ->
                             Box(modifier = Modifier.width(138.dp)) {
                                 TuiAnimeGridCard(
                                     anime = anime,
@@ -812,8 +834,8 @@ private fun HomeSectionRenderer(
         }
 
         else -> {
-            LaunchedEffect(config.id, expanded, state.activeSource, libraryEntries.size) {
-                if (expanded) {
+            LaunchedEffect(config.id, expanded, state.activeSource, state.loading, libraryEntries.size) {
+                if (expanded && !state.loading) {
                     homeViewModel.ensureCategoryLoaded(config.id, libraryEntries)
                 }
             }
@@ -870,7 +892,7 @@ private fun HomeSectionRenderer(
                             color = colors.inkDim
                         )
                         else -> LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(items, key = { "${config.id.name}_${it.uid}" }) { anime ->
+                            items(items.distinctBy { it.uid }, key = { "${config.id.name}_${it.uid}" }) { anime ->
                                 Box(modifier = Modifier.width(136.dp)) {
                                     TuiAnimeGridCard(
                                         anime = anime,
@@ -984,6 +1006,7 @@ private fun ContinueWatchingCard(
             url = entry.posterSmall.ifBlank { entry.posterMedium.ifBlank { entry.posterLarge } },
             targetWidthDp = 58,
             isPinnedOffline = true,
+            isAdult = entry.genres.any { it.equals("Hentai", true) || it.equals("Erotica", true) },
             title = title,
             coverColorHex = entry.posterColor,
             modifier = Modifier.size(width = 58.dp, height = 82.dp)
@@ -1077,8 +1100,10 @@ private fun OnboardingNameSheet(
                     textStyle = type.body.copy(color = colors.ink),
                     cursorBrush = SolidColor(colors.accent),
                     decorationBox = { inner ->
-                        if (name.isEmpty()) Text("OPERATOR", style = type.bodyCompact, color = colors.inkDim)
-                        inner()
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (name.isEmpty()) Text("OPERATOR", style = type.bodyCompact, color = colors.inkDim)
+                            inner()
+                        }
                     },
                     modifier = Modifier.weight(1f)
                 )

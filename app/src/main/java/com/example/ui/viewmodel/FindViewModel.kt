@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AniLsApplication
+import com.example.data.api.NetworkMonitor
 import com.example.data.api.RequestPriority
 import com.example.data.api.TerminalApiException
 import com.example.data.model.Anime
@@ -12,7 +13,9 @@ import com.example.data.model.AnimeSource
 import com.example.data.model.FilterCatalogItem
 import com.example.data.model.FilterPreset
 import com.example.data.model.SortOption
+import com.example.data.model.TraceMoeMatch
 import com.example.data.model.ViewMode
+import com.example.data.repository.StaticFilterCatalog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -21,9 +24,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
@@ -33,6 +36,7 @@ data class FindUiState(
     val actualSource: AnimeSource = AnimeSource.ANILIST,
     val isFallback: Boolean = false,
     val isOfflineCached: Boolean = false,
+    val showAdult: Boolean = false,
     val filter: AnimeFilter = AnimeFilter(),
     val viewMode: ViewMode = ViewMode.GRID,
     val gridColumns: Int = 2,
@@ -49,7 +53,11 @@ data class FindUiState(
     val genres: List<String> = emptyList(),
     val filterCatalog: List<FilterCatalogItem> = emptyList(),
     val previewCount: Int? = null,
-    val previewLoading: Boolean = false
+    val previewLoading: Boolean = false,
+    val traceMoeOpen: Boolean = false,
+    val traceMoeLoading: Boolean = false,
+    val traceMoeError: String? = null,
+    val traceMoeMatches: List<TraceMoeMatch> = emptyList()
 )
 
 class FindViewModel(application: Application) : AndroidViewModel(application) {
@@ -79,7 +87,11 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
         val showAdult: Boolean,
         val fallbackChain: Boolean,
         val defaultViewMode: ViewMode,
-        val gridColumns: Int
+        val gridColumns: Int,
+        val enabledProviders: Map<AnimeSource, Boolean>,
+        val providerOrder: List<AnimeSource>,
+        val customBaseUrls: Map<AnimeSource, String>,
+        val recoverRev: Long
     )
 
     init {
@@ -89,20 +101,42 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
                 restoredLastFilter = true
                 _uiState.value = _uiState.value.copy(filter = savedFilter)
             }
-            settingsRepo.settingsFlow
-                .map { FindPrefsKey(it.primarySource, it.showAdult, it.fallbackChain, it.defaultViewMode, it.findGridColumns) }
+            combine(settingsRepo.settingsFlow, animeRepo.recoverRevision) { it, rev ->
+                FindPrefsKey(
+                    it.primarySource,
+                    it.showAdult,
+                    it.fallbackChain,
+                    it.defaultViewMode,
+                    it.findGridColumns,
+                    it.enabledProviders,
+                    it.providerOrder,
+                    it.customBaseUrls,
+                    rev
+                )
+            }
                 .distinctUntilChanged()
                 .collect { prefs ->
                     val prev = _uiState.value
+                    val cleanFilter = if (!prefs.showAdult) {
+                        prev.filter.copy(
+                            genres = prev.filter.genres.filterNot { StaticFilterCatalog.isExplicitName(it) },
+                            excludedGenres = prev.filter.excludedGenres.filterNot { StaticFilterCatalog.isExplicitName(it) },
+                            tags = prev.filter.tags.filterNot { StaticFilterCatalog.isExplicitName(it) },
+                            excludedTags = prev.filter.excludedTags.filterNot { StaticFilterCatalog.isExplicitName(it) }
+                        )
+                    } else prev.filter
+
                     _uiState.value = prev.copy(
                         source = prefs.source,
+                        showAdult = prefs.showAdult,
+                        filter = cleanFilter,
                         viewMode = prefs.defaultViewMode,
                         gridColumns = prefs.gridColumns
                     )
-                    if (prev.filter.isEmpty) {
-                        loadBrowseAndGenres(prefs.source)
+                    if (cleanFilter.isEmpty) {
+                        loadBrowseAndGenres(prefs.source, forceRefresh = prefs.recoverRev > 0)
                     } else {
-                        executeSearch(page = 1, append = false, forceRefresh = false)
+                        executeSearch(page = 1, append = false, forceRefresh = prefs.recoverRev > 0)
                         loadCatalogOnly(prefs.source, prefs.showAdult)
                     }
                 }
@@ -257,9 +291,9 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
     private fun loadCatalogOnly(source: AnimeSource, showAdult: Boolean) {
         viewModelScope.launch {
             val catalog = animeRepo.getFilterCatalog(source, showAdult)
-            val genres = catalog.filter { it.category.equals("Genre", true) || it.category.equals("Popular", true) }
+            val genres = catalog.filter { it.category == "GENRES" }
                 .map { it.name }
-                .ifEmpty { _uiState.value.genres }
+                .ifEmpty { StaticFilterCatalog.buildStaticItems(showAdult).filter { it.category == "GENRES" }.map { it.name } }
             _uiState.value = _uiState.value.copy(filterCatalog = catalog, genres = genres)
         }
     }
@@ -286,6 +320,51 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { libraryRepo.clearRecentSearches() }
     }
 
+    fun identifyScreenshot(imageBytes: ByteArray, mimeType: String = "image/jpeg") {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                traceMoeOpen = true,
+                traceMoeLoading = true,
+                traceMoeError = null,
+                traceMoeMatches = emptyList()
+            )
+            try {
+                val s = settingsRepo.settingsFlow.first()
+                val matches = animeRepo.identifyScreenshot(imageBytes, mimeType, s.showAdult)
+                _uiState.value = _uiState.value.copy(
+                    traceMoeLoading = false,
+                    traceMoeMatches = matches,
+                    traceMoeError = if (matches.isEmpty()) "NO MATCHING ANIME FRAME FOUND" else null
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: TerminalApiException) {
+                _uiState.value = _uiState.value.copy(traceMoeLoading = false, traceMoeError = e.terminalMessage)
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    traceMoeLoading = false,
+                    traceMoeError = "ERR TM // ${e.message?.take(48) ?: "UPLOAD FAILED"}"
+                )
+            }
+        }
+    }
+
+    fun closeTraceMoeSheet() {
+        _uiState.value = _uiState.value.copy(traceMoeOpen = false)
+    }
+
+    fun tryAnotherSource() {
+        viewModelScope.launch {
+            val s = settingsRepo.settingsFlow.first()
+            val candidates = s.orderedEnabledSources(s.primarySource)
+            val next = candidates.firstOrNull { it != _uiState.value.actualSource }
+                ?: candidates.firstOrNull { it != s.primarySource }
+                ?: candidates.first()
+            animeRepo.resetSourceHealth(next)
+            settingsRepo.updatePrimarySource(next)
+        }
+    }
+
     fun loadMore() {
         val cur = _uiState.value
         if (cur.loading || cur.loadingMore || !cur.hasNextPage) return
@@ -293,6 +372,7 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun retry() {
+        NetworkMonitor.reprobe(app)
         if (_uiState.value.filter.isEmpty) {
             loadBrowseAndGenres(_uiState.value.source, forceRefresh = true)
         } else {
@@ -304,6 +384,7 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
         browseJob?.cancel()
         browseJob = viewModelScope.launch {
             val s = settingsRepo.settingsFlow.first()
+            animeRepo.updateSettingsSnapshot(s)
             val (season, year) = HomeViewModel.currentSeasonAndYear()
             _uiState.value = _uiState.value.copy(loading = true, error = null)
             try {
@@ -320,34 +401,38 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 val seaDef = async {
-                    animeRepo.getSeasonal(
-                        source,
-                        season,
-                        year,
-                        showAdult = s.showAdult,
-                        allowFallback = s.fallbackChain,
-                        forceRefresh = forceRefresh,
-                        priority = RequestPriority.BACKGROUND
-                    )
+                    runCatching {
+                        animeRepo.getSeasonal(
+                            source,
+                            season,
+                            year,
+                            showAdult = s.showAdult,
+                            allowFallback = s.fallbackChain,
+                            forceRefresh = forceRefresh,
+                            priority = RequestPriority.BACKGROUND
+                        )
+                    }.getOrNull()
                 }
                 val topDef = async {
-                    animeRepo.browse(
-                        source,
-                        AnimeFilter(sort = SortOption.SCORE),
-                        page = 1,
-                        showAdult = s.showAdult,
-                        allowFallback = s.fallbackChain,
-                        forceRefresh = forceRefresh,
-                        priority = RequestPriority.BACKGROUND
-                    )
+                    runCatching {
+                        animeRepo.browse(
+                            source,
+                            AnimeFilter(sort = SortOption.SCORE),
+                            page = 1,
+                            showAdult = s.showAdult,
+                            allowFallback = s.fallbackChain,
+                            forceRefresh = forceRefresh,
+                            priority = RequestPriority.BACKGROUND
+                        )
+                    }.getOrNull()
                 }
                 val tr = trendDef.await()
                 val sea = seaDef.await()
                 val top = topDef.await()
                 val catalog = catalogDef.await()
-                val genres = catalog.filter { it.category.equals("Genre", true) || it.category.equals("Popular", true) }
+                val genres = catalog.filter { it.category == "GENRES" }
                     .map { it.name }
-                    .ifEmpty { animeRepo.getGenres(source) }
+                    .ifEmpty { StaticFilterCatalog.buildStaticItems(s.showAdult).filter { it.category == "GENRES" }.map { it.name } }
                 _uiState.value = _uiState.value.copy(
                     loading = false,
                     actualSource = tr.actualSource,
@@ -355,9 +440,9 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
                     isOfflineCached = tr.isCachedOffline,
                     genres = genres,
                     filterCatalog = catalog,
-                    browseTrending = tr.items.take(10),
-                    browseSeasonal = sea.items.take(10),
-                    browseTop = top.items.take(10)
+                    browseTrending = tr.items.distinctBy { it.uid }.take(10),
+                    browseSeasonal = sea?.items?.distinctBy { it.uid }?.take(10) ?: emptyList(),
+                    browseTop = top?.items?.distinctBy { it.uid }?.take(10) ?: emptyList()
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -366,7 +451,7 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
                     loading = false,
-                    error = "ERR NET // ${e.message?.take(42) ?: "BROWSE FAILED"}"
+                    error = "ERR NET // ${e.message?.take(60) ?: "BROWSE FAILED"}"
                 )
             }
         }
@@ -377,6 +462,7 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
         val mySeq = searchSeq.incrementAndGet()
         searchExecutionJob = viewModelScope.launch {
             val s = settingsRepo.settingsFlow.first()
+            animeRepo.updateSettingsSnapshot(s)
             val cur = _uiState.value
             val snapshotSource = cur.source
             val snapshotFilter = cur.filter
@@ -397,7 +483,8 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 if (mySeq != searchSeq.get()) return@launch
                 val latest = _uiState.value
-                val merged = if (append) (latest.results + res.items).distinctBy { it.uid } else res.items
+                val safeItems = if (s.showAdult) res.items else res.items.filterNot { it.resolvedIsAdult }
+                val merged = if (append) (latest.results + safeItems).distinctBy { it.uid } else safeItems.distinctBy { it.uid }
                 _uiState.value = latest.copy(
                     loading = false,
                     loadingMore = false,
@@ -407,7 +494,7 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
                     results = merged,
                     page = page,
                     hasNextPage = res.hasNextPage,
-                    error = if (res.isCachedOffline) "ERR NET // OFFLINE // SHOWING CACHED DATA" else null
+                    error = if (res.isCachedOffline) "ERR NET // SHOWING CACHED DATA" else null
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -423,7 +510,7 @@ class FindViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.value = _uiState.value.copy(
                     loading = false,
                     loadingMore = false,
-                    error = "ERR NET // ${e.message?.take(42) ?: "SEARCH FAILED"}"
+                    error = "ERR NET // ${e.message?.take(60) ?: "SEARCH FAILED"}"
                 )
             }
         }

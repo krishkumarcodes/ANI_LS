@@ -5,7 +5,29 @@ Every release produces a preserved, versioned APK under [`apk/`](./apk) and on [
 
 ---
 
-## [1.0.3] — 2026-12-10 `[STABLE]`
+## [1.0.5] — 2026-12-12 `[STABLE]`
+**Artifact:** `apk/ANI_LS-v1.0.5-stable.apk` (`versionCode: 6`, `22M`, SHA-256: `0be27bde4acf2adb61f6e900a84e067840e467b83fba563e53bf90b4d36bd4f7`)
+
+### Fixed, Added & Hardened
+- **Network Reliability & Self-Healing (`NetworkMonitor`, `NetworkClient`, `AnimeRepository`, `TuiPoster`):** Converted `NetworkMonitor` to an advisory hint rather than a hard fail-closed gate, kept boot probes from tripping 60s `DOWN` circuit breakers on slow TLS handshakes, enabled automatic fallback on empty discovery/schedule responses with aggregated failure reasons, switched Coil counting to real transferred body bytes + tap-to-retry on `[ NO IMG ]`, and added `[ RUN SELF-TEST ]`, `[ COPY REPORT ]`, `[ RECOVER ]`, and a 15s Home auto-recovery watchdog in `SYS > DEBUG`.
+- **4th Core Provider & Free Enrichments (`ProviderRegistry`, `ShikimoriProvider`, `AnimeThemesProvider`, `TraceMoeProvider`):** Added **Shikimori `[SH]`** (browse, search, detail, roles/cast, calendar, genres, censored gating), lazy **AnimeThemes** OP/ED theme song listings (`[ OPEN ↗ ]` browser links), optional **trace.moe** `[ SCREENSHOT ]` lookup on `FND` via zero-permission Android Photo Picker, and configurable provider enable/order + custom base URL overrides in `SYS`.
+- **Expandable Filter Catalog & Cross-Device 18+ Safety (`StaticFilterCatalog`, `FindFilterSheet`, `TuiPoster`, `DetailScreen`):** Added searchable `[ EXPAND ▾ ]` grouped genre/tag catalog (`GENRES`, `THEMES`, `DEMOGRAPHICS`, `SETTING`, `TECHNICAL`, `MATURE (18+)`) with tri-state include/exclude chips, strict `showAdult == false` filtering across all 4 sources, and `BLUR EXPLICIT POSTERS` (default ON) with full frosted veil fallback on Android API 24–30.
+- **Settings Layout, Sheet & Concurrency Fixes (`TuiComponents`, `TuiSheets`, `SystemSettingsTab`, `DetailViewModel`):** Replaced wrapping toggles with non-wrapping `TuiToggleRow` switches and uniform `TuiSegmented` rows, fixed `SETTINGS_SECTIONS` index mapping & scroll-spy highlighting, aligned cache/session metrics via `TuiKVTable`, made `SourceSwitcherSheet` scrollable for 4 providers, and prevented concurrent `DetailSection` loads (`STATS` + `THEMES` / `RELATIONS` + `PICTURES`) from overwriting each other. See [`FIX_AUDIT.md`](./FIX_AUDIT.md).
+
+---
+
+## [1.0.4] — 2026-12-11 `[ARCHIVED]`
+**Artifact:** `apk/ANI_LS-v1.0.4-stable.apk` (`versionCode: 5`, `21M`, SHA-256: `47df13855683ce68bc8ce186c5fac2bcd43855a493b0a67e7ec3b06384e441b3`)
+
+### Fixed & Hardened
+- **Startup Font Loading Crash (`Type.kt`):** Removed `FontVariation.Settings` calls from static `.ttf` font resources (`doto.ttf`, `pixelify_sans.ttf`) and aligned display weights to `FontWeight.Normal`, fixing cold-launch crashes on Android devices where variable font builders reject static TTF files.
+- **Duplicate LazyList Key Crash Prevention (`HomeViewModel`, `FindViewModel`, `HomeScreen`, `FindScreen`, `ListScreen`):** Enforced `.distinctBy { it.uid }` across Home feeds, Watchlist cards, Find browse/search results, and List rows so upstream duplicate IDs can never throw `IllegalArgumentException` on first render.
+- **Launch Concurrency & Safety Hardening (`HomeScreen`, `HomeViewModel`, `AppViewModel`, `Theme`, `AniLsApplication`, `TuiCommandBar`):** Staggered background Home category fetches via `Semaphore(2)` after Wave 1 finishes loading, wrapped boot source probes and window inset styling in safe error guards, hardened Coil disk cache initialization, and wrapped `BasicTextField` decoration boxes cleanly.
+- **Regression Coverage:** Added Robolectric + Compose UI tests verifying all 13 bundled fonts, theme/font combinations, duplicate-`uid` resilience, and full `MainActivity` boot + onboarding flow.
+
+---
+
+## [1.0.3] — 2026-12-10 `[ARCHIVED]`
 **Artifact:** `apk/ANI_LS-v1.0.3-stable.apk` (`versionCode: 4`, `21M`, SHA-256: `dc9c4bc3ea874f8b5e6144cadc630048f5b01e81eef18c965db2a6ecdc0297d8`)
 
 ### Added, Refined & Verified

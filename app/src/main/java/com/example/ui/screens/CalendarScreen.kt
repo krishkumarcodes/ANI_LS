@@ -171,15 +171,15 @@ fun CalendarScreen(
                 }
 
                 Text(
-                    text = "SCHEDULE SRC: ${state.scheduleSource.shortCode}",
+                    text = if (state.isFallback) "SCHEDULE SRC: ${state.scheduleSource.shortCode} (FALLBACK)" else "SCHEDULE SRC: ${state.scheduleSource.shortCode}",
                     style = type.microLabel,
-                    color = colors.inkDim
+                    color = if (state.isFallback) colors.warn else colors.inkDim
                 )
             }
 
-            if (state.globalSource == AnimeSource.KITSU) {
+            state.sourceNotice?.let { notice ->
                 Text(
-                    text = "KITSU HAS NO SCHEDULE: USING AL",
+                    text = notice,
                     style = type.microLabel,
                     color = colors.warn
                 )
@@ -257,7 +257,11 @@ fun CalendarScreen(
         ) {
             if (state.error != null) {
                 item {
-                    TuiErrorBanner(message = state.error!!, onRetry = { calendarViewModel.refresh() })
+                    TuiErrorBanner(
+                        message = state.error!!,
+                        onRetry = { calendarViewModel.refresh() },
+                        onSwitchSource = { calendarViewModel.tryAnotherSource() }
+                    )
                 }
             }
 
@@ -401,6 +405,7 @@ private fun CalendarItemRow(
             poster = item.anime.poster,
             targetWidthDp = 44,
             isPinnedOffline = inList,
+            isAdult = item.anime.resolvedIsAdult,
             title = title,
             coverColorHex = item.anime.poster.color,
             modifier = Modifier.size(width = 44.dp, height = 62.dp)

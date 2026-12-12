@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -437,23 +439,69 @@ fun DetailStatsTab(
             isLoaded = DetailSection.THEMES in state.loadedSections,
             isLoading = DetailSection.THEMES in state.loadingSections,
             error = state.sectionErrors[DetailSection.THEMES],
-            hasData = anime.themes != null && (anime.themes.openings.isNotEmpty() || anime.themes.endings.isNotEmpty()),
+            hasData = anime.themes != null && (
+                anime.themes.richItems.isNotEmpty() ||
+                    anime.themes.openings.isNotEmpty() ||
+                    anime.themes.endings.isNotEmpty()
+                ),
             emptyNote = "NO OPENING / ENDING THEMES LISTED.",
             dataSaverActive = dataSaverActive,
             onRequestLoad = onRequestThemes
         ) {
             val themes = anime.themes!!
+            val ctx = LocalContext.current
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (themes.openings.isNotEmpty()) {
-                    Text(text = "OPENINGS", style = type.microLabel, color = colors.accentText)
-                    themes.openings.forEach { op ->
-                        Text(text = "• $op", style = type.bodyCompact, color = colors.ink)
+                if (themes.richItems.isNotEmpty()) {
+                    themes.richItems.forEach { item ->
+                        val titleLine = "${item.slot} \"${item.title}\"" +
+                            (item.artist?.takeIf { it.isNotBlank() }?.let { " - $it" } ?: "")
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(colors.bg, RoundedCornerShape(2.dp))
+                                .border(1.dp, colors.line, RoundedCornerShape(2.dp))
+                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = titleLine,
+                                style = type.bodyCompact,
+                                color = colors.ink,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            val linkUrl = item.openUrl ?: themes.animeThemesSlug?.let { "https://animethemes.moe/anime/$it" }
+                            if (!linkUrl.isNullOrBlank()) {
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "[ OPEN ↗ ]",
+                                    style = type.microLabel,
+                                    color = colors.accentText,
+                                    modifier = Modifier
+                                        .clickable {
+                                            runCatching {
+                                                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(linkUrl)))
+                                            }
+                                        }
+                                        .padding(4.dp)
+                                )
+                            }
+                        }
                     }
-                }
-                if (themes.endings.isNotEmpty()) {
-                    Text(text = "ENDINGS", style = type.microLabel, color = colors.accentText)
-                    themes.endings.forEach { ed ->
-                        Text(text = "• $ed", style = type.bodyCompact, color = colors.ink)
+                } else {
+                    if (themes.openings.isNotEmpty()) {
+                        Text(text = "OPENINGS", style = type.microLabel, color = colors.accentText)
+                        themes.openings.forEach { op ->
+                            Text(text = "• $op", style = type.bodyCompact, color = colors.ink)
+                        }
+                    }
+                    if (themes.endings.isNotEmpty()) {
+                        Text(text = "ENDINGS", style = type.microLabel, color = colors.accentText)
+                        themes.endings.forEach { ed ->
+                            Text(text = "• $ed", style = type.bodyCompact, color = colors.ink)
+                        }
                     }
                 }
             }
@@ -508,6 +556,7 @@ fun DetailRelatedTab(
                                 TuiPosterImage(
                                     url = rel.coverUrl,
                                     targetWidthDp = 126,
+                                    isAdult = rel.isAdult,
                                     title = rel.title,
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -541,6 +590,7 @@ fun DetailRelatedTab(
                                 TuiPosterImage(
                                     url = rec.coverUrl,
                                     targetWidthDp = 126,
+                                    isAdult = rec.isAdult,
                                     title = rec.title,
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -577,6 +627,7 @@ fun DetailRelatedTab(
                         TuiPosterImage(
                             url = picUrl,
                             targetWidthDp = 96,
+                            isAdult = anime.resolvedIsAdult,
                             title = anime.title.romaji ?: "Picture",
                             modifier = Modifier.size(width = 96.dp, height = 132.dp)
                         )

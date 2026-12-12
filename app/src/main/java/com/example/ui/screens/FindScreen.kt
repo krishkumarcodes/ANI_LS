@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -36,13 +40,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.model.AnimeFilter
+import com.example.data.model.AnimeSource
 import com.example.data.model.SortOption
 import com.example.data.model.ViewMode
 import com.example.ui.components.TuiAnimeGridCard
@@ -55,6 +62,7 @@ import com.example.ui.components.TuiBtnVariant
 import com.example.ui.components.TuiChip
 import com.example.ui.components.TuiErrorBanner
 import com.example.ui.components.TuiPanel
+import com.example.ui.components.TuiPosterImage
 import com.example.ui.components.TuiSkeletonBlock
 import com.example.ui.theme.TuiTheme
 import com.example.ui.viewmodel.AppViewModel
@@ -82,10 +90,27 @@ fun FindScreen(
     val filterPresets by findViewModel.filterPresets.collectAsStateWithLifecycle()
     val libraryMap by appViewModel.libraryMap.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
+    val context = LocalContext.current
     var filterSheetOpen by remember { mutableStateOf(false) }
     var sortSheetOpen by remember { mutableStateOf(false) }
     var adultConfirmOpen by remember { mutableStateOf(false) }
     var searchFocused by remember { mutableStateOf(false) }
+
+    val screenshotPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val bytes = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            }.getOrNull()
+            if (bytes != null && bytes.isNotEmpty()) {
+                val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+                findViewModel.identifyScreenshot(bytes, mime)
+            } else {
+                appViewModel.showToast("ERR // COULD NOT READ SCREENSHOT")
+            }
+        }
+    }
 
     LaunchedEffect(initialQuery, initialGenre, initialStudio, initialSeasonPreset) {
         if (!initialQuery.isNullOrBlank()) {
@@ -154,10 +179,12 @@ fun FindScreen(
                         }
                     ),
                     decorationBox = { inner ->
-                        if (state.filter.query.isEmpty()) {
-                            Text(text = "search anime_", style = type.body, color = colors.inkDim)
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (state.filter.query.isEmpty()) {
+                                Text(text = "search anime_", style = type.body, color = colors.inkDim)
+                            }
+                            inner()
                         }
-                        inner()
                     },
                     modifier = Modifier
                         .weight(1f)
@@ -213,6 +240,17 @@ fun FindScreen(
                     onClick = { sortSheetOpen = true },
                     minHeight = 36.dp,
                     variant = TuiBtnVariant.OUTLINE
+                )
+                TuiBtn(
+                    label = "SCREENSHOT",
+                    onClick = {
+                        screenshotPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    minHeight = 36.dp,
+                    variant = TuiBtnVariant.OUTLINE,
+                    modifier = Modifier.testTag("find_screenshot_btn")
                 )
                 ViewMode.entries.forEach { mode ->
                     TuiChip(
@@ -339,11 +377,22 @@ fun FindScreen(
                 }
             }
 
+            if (state.actualSource == AnimeSource.KITSU && (state.filter.excludedGenres.isNotEmpty() || state.filter.excludedTags.isNotEmpty())) {
+                item {
+                    Text(
+                        text = "NOTE: EXCLUDE FILTERED ON DEVICE FOR KITSU",
+                        style = type.microLabel,
+                        color = colors.warn
+                    )
+                }
+            }
+
             if (state.error != null) {
                 item {
                     TuiErrorBanner(
                         message = state.error!!,
-                        onRetry = { findViewModel.retry() }
+                        onRetry = { findViewModel.retry() },
+                        onSwitchSource = { findViewModel.tryAnotherSource() }
                     )
                 }
             }
@@ -356,7 +405,7 @@ fun FindScreen(
                             TuiSkeletonBlock(height = 160.dp)
                         } else {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(state.browseTrending, key = { it.uid }) { anime ->
+                                items(state.browseTrending.distinctBy { it.uid }, key = { it.uid }) { anime ->
                                     Box(modifier = Modifier.width(134.dp)) {
                                         TuiAnimeGridCard(
                                             anime = anime,
@@ -377,7 +426,7 @@ fun FindScreen(
                             TuiSkeletonBlock(height = 160.dp)
                         } else {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(state.browseSeasonal, key = { it.uid }) { anime ->
+                                items(state.browseSeasonal.distinctBy { it.uid }, key = { it.uid }) { anime ->
                                     Box(modifier = Modifier.width(134.dp)) {
                                         TuiAnimeGridCard(
                                             anime = anime,
@@ -413,25 +462,49 @@ fun FindScreen(
                 }
 
                 item {
-                    TuiPanel(title = "GENRE INDEX (BROWSE)") {
+                    TuiPanel(title = "GENRE & CATEGORY INDEX (BROWSE)") {
+                        val browseTiles = remember(state.genres, state.filterCatalog, state.showAdult) {
+                            val topGenres = state.genres
+                            val topThemes = state.filterCatalog
+                                .filter { it.category in setOf("DEMOGRAPHICS", "THEMES") }
+                                .filter { state.showAdult || !it.isAdult }
+                                .map { it.name }
+                                .take(10)
+                            (topGenres + topThemes).distinct()
+                        }
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            state.genres.chunked(2).forEach { pair ->
+                            browseTiles.chunked(2).forEach { pair ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     pair.forEach { g ->
+                                        val isThemeTag = state.filterCatalog.firstOrNull { it.name.equals(g, true) }
+                                            ?.category in setOf("THEMES", "DEMOGRAPHICS", "SETTING", "TECHNICAL")
                                         Row(
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .background(colors.bg, RoundedCornerShape(2.dp))
                                                 .border(1.dp, colors.line, RoundedCornerShape(2.dp))
-                                                .clickable { findViewModel.applyGenrePreset(g) }
+                                                .clickable {
+                                                    if (isThemeTag) {
+                                                        findViewModel.applyFilter(AnimeFilter(tags = listOf(g), sort = SortOption.POPULARITY))
+                                                    } else {
+                                                        findViewModel.applyGenrePreset(g)
+                                                    }
+                                                }
                                                 .padding(horizontal = 10.dp, vertical = 10.dp),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text(text = g.uppercase(), style = type.microLabel, color = colors.ink)
+                                            Text(
+                                                text = g.uppercase(),
+                                                style = type.microLabel,
+                                                color = colors.ink,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
                                             Text(text = "→", style = type.microLabel, color = colors.accentText)
                                         }
                                     }
@@ -504,7 +577,7 @@ fun FindScreen(
                             }
                         }
                         ViewMode.LIST -> {
-                            items(state.results, key = { it.uid }) { anime ->
+                            items(state.results.distinctBy { it.uid }, key = { it.uid }) { anime ->
                                 TuiAnimeListRow(
                                     anime = anime,
                                     libraryEntry = libraryMap[anime.uid],
@@ -514,7 +587,7 @@ fun FindScreen(
                             }
                         }
                         ViewMode.TABLE -> {
-                            items(state.results, key = { it.uid }) { anime ->
+                            items(state.results.distinctBy { it.uid }, key = { it.uid }) { anime ->
                                 TuiAnimeTableRow(
                                     anime = anime,
                                     libraryEntry = libraryMap[anime.uid],
@@ -595,21 +668,22 @@ fun FindScreen(
                 findViewModel.applyFilter(AnimeFilter(query = state.filter.query))
                 filterSheetOpen = false
             },
-            onDismiss = { filterSheetOpen = false }
+            onDismiss = { filterSheetOpen = false },
+            activeSource = state.actualSource
         )
     }
 
     if (adultConfirmOpen) {
         TuiBottomSheet(title = "CONFIRM 18+ CONTENT", onDismiss = { adultConfirmOpen = false }) {
             Text(
-                text = "Enable adult/18+ titles in search and browse results? You confirm you are of legal age.",
+                text = "I AM 18 OR OLDER — Enable adult/18+ titles, explicit tags, and MATURE (18+) categories in search and browse results?",
                 style = type.body,
                 color = colors.ink
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TuiBtn(label = "CANCEL", onClick = { adultConfirmOpen = false }, modifier = Modifier.weight(1f))
                 TuiBtn(
-                    label = "ENABLE 18+",
+                    label = "CONFIRM",
                     onClick = {
                         appViewModel.setShowAdult(true)
                         adultConfirmOpen = false
@@ -617,6 +691,88 @@ fun FindScreen(
                     variant = TuiBtnVariant.ACCENT,
                     modifier = Modifier.weight(1f)
                 )
+            }
+        }
+    }
+
+    if (state.traceMoeOpen) {
+        TuiBottomSheet(
+            title = "IDENTIFY SCREENSHOT // TRACE.MOE",
+            onDismiss = { findViewModel.closeTraceMoeSheet() }
+        ) {
+            when {
+                state.traceMoeLoading -> {
+                    TuiSkeletonBlock(height = 84.dp)
+                    Text(
+                        text = "SCANNING FRAME VIA TRACE.MOE…",
+                        style = type.microLabel,
+                        color = colors.inkDim
+                    )
+                }
+                state.traceMoeError != null -> {
+                    TuiErrorBanner(
+                        message = state.traceMoeError!!,
+                        onRetry = null
+                    )
+                }
+                state.traceMoeMatches.isEmpty() -> {
+                    TuiAsciiEmpty(
+                        title = "NO MATCH FOUND",
+                        subtitle = "Try another uncropped anime screenshot."
+                    )
+                }
+                else -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        state.traceMoeMatches.forEach { m ->
+                            val pct = (m.similarity * 100.0).toInt().coerceIn(0, 100)
+                            val secTotal = m.fromSeconds.toInt().coerceAtLeast(0)
+                            val ts = "${(secTotal / 60).toString().padStart(2, '0')}:${(secTotal % 60).toString().padStart(2, '0')}"
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(colors.bg, RoundedCornerShape(2.dp))
+                                    .border(1.dp, colors.line, RoundedCornerShape(2.dp))
+                                    .clickable {
+                                        findViewModel.closeTraceMoeSheet()
+                                        appViewModel.navigateToDetail(AnimeSource.ANILIST, m.anilistId.toString())
+                                    }
+                                    .padding(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TuiPosterImage(
+                                    url = m.previewImageUrl,
+                                    title = m.title,
+                                    targetWidthDp = 64,
+                                    isAdult = m.isAdult,
+                                    modifier = Modifier.size(width = 64.dp, height = 46.dp)
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = m.title,
+                                        style = type.bodyCompact,
+                                        color = colors.ink,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "$pct% MATCH · EP ${m.episode ?: "?"} @ $ts",
+                                        style = type.microLabel,
+                                        color = colors.accentText
+                                    )
+                                }
+                                Text(
+                                    text = "OPEN →",
+                                    style = type.microLabel,
+                                    color = colors.ink
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -1,59 +1,18 @@
-@file:OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 package com.example.ui.theme
 
-import android.os.Build
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.AppFontOption
 import com.example.data.model.NameFontOption
 
-val DotoBoldFamily: FontFamily = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-    FontFamily(
-        Font(
-            resId = R.font.doto,
-            weight = FontWeight.Black,
-            variationSettings = FontVariation.Settings(
-                FontVariation.weight(900),
-                FontVariation.Setting("ROND", 100f)
-            )
-        )
-    )
-} else {
-    FontFamily(Font(R.font.pixelify_sans, FontWeight.Bold))
-}
-
-val DotoHeavyFamily: FontFamily = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-    FontFamily(
-        Font(
-            resId = R.font.doto,
-            weight = FontWeight.Bold,
-            variationSettings = FontVariation.Settings(
-                FontVariation.weight(800),
-                FontVariation.Setting("ROND", 100f)
-            )
-        )
-    )
-} else {
-    FontFamily(Font(R.font.pixelify_sans, FontWeight.Bold))
-}
-
-val PixelifySansFamily: FontFamily = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-    FontFamily(
-        Font(
-            resId = R.font.pixelify_sans,
-            weight = FontWeight.Bold,
-            variationSettings = FontVariation.Settings(FontVariation.weight(700))
-        )
-    )
-} else {
-    FontFamily(Font(R.font.pixelify_sans, FontWeight.Bold))
-}
+val DotoBoldFamily = FontFamily(Font(R.font.doto, FontWeight.Normal))
+val DotoHeavyFamily = FontFamily(Font(R.font.doto, FontWeight.Normal))
+val PixelifySansFamily = FontFamily(Font(R.font.pixelify_sans, FontWeight.Normal))
 
 val Tiny5Family = FontFamily(Font(R.font.tiny5, FontWeight.Normal))
 val Jersey10Family = FontFamily(Font(R.font.jersey_10, FontWeight.Normal))
@@ -103,7 +62,7 @@ fun createTuiTypography(fontOption: AppFontOption, scale: Float): TuiTypography 
     val mono = fontOption.toFontFamily()
     val display = TextStyle(
         fontFamily = DotoBoldFamily,
-        fontWeight = FontWeight.Black,
+        fontWeight = FontWeight.Normal,
         fontSize = (42f * scale).sp,
         lineHeight = (44f * scale).sp,
         letterSpacing = 0.02.sp,
@@ -111,7 +70,7 @@ fun createTuiTypography(fontOption: AppFontOption, scale: Float): TuiTypography 
     )
     val displayMedium = TextStyle(
         fontFamily = DotoHeavyFamily,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.Normal,
         fontSize = (28f * scale).sp,
         lineHeight = (30f * scale).sp,
         fontFeatureSettings = "tnum"

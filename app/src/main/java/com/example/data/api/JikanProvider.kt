@@ -26,7 +26,7 @@ import java.util.Locale
 import kotlin.random.Random
 
 object JikanProvider {
-    private const val BASE = "https://api.jikan.moe/v4"
+    private fun baseUrl(): String = ProviderRegistry.baseUrl(AnimeSource.JIKAN)
 
     private val defaultGenreIdMap = mapOf(
         "action" to 1,
@@ -40,9 +40,11 @@ object JikanProvider {
         "ecchi" to 9,
         "fantasy" to 10,
         "strategy game" to 11,
+        "hentai" to 12,
+        "historical" to 13,
         "horror" to 14,
         "kids" to 15,
-        "mahou shoujo" to 66,
+        "martial arts" to 17,
         "mecha" to 18,
         "music" to 19,
         "parody" to 20,
@@ -51,7 +53,9 @@ object JikanProvider {
         "school" to 23,
         "sci-fi" to 24,
         "shoujo" to 25,
+        "girls love" to 26,
         "shounen" to 27,
+        "boys love" to 28,
         "space" to 29,
         "sports" to 30,
         "super power" to 31,
@@ -69,7 +73,9 @@ object JikanProvider {
         "award winning" to 46,
         "gourmet" to 47,
         "workplace" to 48,
+        "erotica" to 49,
         "isekai" to 62,
+        "mahou shoujo" to 66,
         "reincarnation" to 72,
         "time travel" to 78,
         "idol" to 60,
@@ -83,11 +89,13 @@ object JikanProvider {
         pathAndQuery: String,
         endpointLabel: String,
         maxRetries: Int = 2,
+        bypassDedupe: Boolean = false,
         priority: RequestPriority = RequestPriority.USER
     ): JSONObject {
         val raw = NetworkClient.getString(
-            url = "$BASE$pathAndQuery",
+            url = "${baseUrl()}$pathAndQuery",
             maxRetries = maxRetries,
+            bypassDedupe = bypassDedupe,
             source = AnimeSource.JIKAN,
             endpointLabel = endpointLabel,
             priority = priority
@@ -102,7 +110,7 @@ object JikanProvider {
     suspend fun ping(): Boolean {
         return try {
             val raw = NetworkClient.getString(
-                url = "$BASE/genres/anime?filter=genres",
+                url = "${baseUrl()}/genres/anime?filter=genres",
                 maxRetries = 0,
                 fastPing = true,
                 source = AnimeSource.JIKAN,
@@ -121,7 +129,8 @@ object JikanProvider {
         page: Int = 1,
         limit: Int = 20,
         showAdult: Boolean = false,
-        priority: RequestPriority = RequestPriority.USER
+        priority: RequestPriority = RequestPriority.USER,
+        bypassDedupe: Boolean = false
     ): PageResult<Anime> {
         val effectiveQuery = filter.query.ifBlank { filter.studio.orEmpty() }.trim()
         val hasQuery = effectiveQuery.isNotBlank()
@@ -132,13 +141,13 @@ object JikanProvider {
 
         if (!hasAnyFilter) {
             if (filter.season != null && filter.year != null) {
-                return getSeason(filter.year, filter.season.lowercase(), page)
+                return getSeason(filter.year, filter.season.lowercase(), page, showAdult)
             }
             if (filter.year == null && filter.season == null) {
                 when (filter.sort) {
-                    SortOption.TRENDING -> return getTop("airing", page, limit, priority)
-                    SortOption.POPULARITY -> return getTop("bypopularity", page, limit, priority)
-                    SortOption.SCORE -> return getTop(null, page, limit, priority)
+                    SortOption.TRENDING -> return getTop("airing", page, limit, showAdult, priority, bypassDedupe)
+                    SortOption.POPULARITY -> return getTop("bypopularity", page, limit, showAdult, priority, bypassDedupe)
+                    SortOption.SCORE -> return getTop(null, page, limit, showAdult, priority, bypassDedupe)
                     else -> {}
                 }
             }
@@ -220,8 +229,8 @@ object JikanProvider {
         }
 
         val label = if (hasQuery) "anime:search:p$page" else "anime:${filter.sort.name.lowercase()}:p$page"
-        val json = getJson("/anime?${params.joinToString("&")}", label, priority = priority)
-        return withContext(Dispatchers.Default) { parseAnimePage(json) }
+        val json = getJson("/anime?${params.joinToString("&")}", label, bypassDedupe = bypassDedupe, priority = priority)
+        return withContext(Dispatchers.Default) { parseAnimePage(json, showAdult) }
     }
 
     suspend fun previewCount(filter: AnimeFilter, showAdult: Boolean): Int? {
@@ -255,29 +264,36 @@ object JikanProvider {
         filter: String?,
         page: Int = 1,
         limit: Int = 20,
-        priority: RequestPriority = RequestPriority.USER
+        showAdult: Boolean = false,
+        priority: RequestPriority = RequestPriority.USER,
+        bypassDedupe: Boolean = false
     ): PageResult<Anime> {
         val f = if (filter != null) "&filter=$filter" else ""
+        val sfwParam = if (showAdult) "" else "&sfw=true"
         val json = getJson(
-            "/top/anime?page=$page&limit=${limit.coerceIn(1, 25)}&sfw=true$f",
+            "/top/anime?page=$page&limit=${limit.coerceIn(1, 25)}$sfwParam$f",
             "top:${filter ?: "score"}:p$page",
+            bypassDedupe = bypassDedupe,
             priority = priority
         )
-        return withContext(Dispatchers.Default) { parseAnimePage(json) }
+        return withContext(Dispatchers.Default) { parseAnimePage(json, showAdult) }
     }
 
-    suspend fun getSeasonNow(page: Int = 1): PageResult<Anime> {
-        val json = getJson("/seasons/now?page=$page&limit=20&sfw=true", "seasons:now:p$page")
-        return withContext(Dispatchers.Default) { parseAnimePage(json) }
+    suspend fun getSeasonNow(page: Int = 1, showAdult: Boolean = false): PageResult<Anime> {
+        val sfwParam = if (showAdult) "" else "&sfw=true"
+        val json = getJson("/seasons/now?page=$page&limit=20$sfwParam", "seasons:now:p$page")
+        return withContext(Dispatchers.Default) { parseAnimePage(json, showAdult) }
     }
 
-    suspend fun getSeason(year: Int, season: String, page: Int = 1): PageResult<Anime> {
-        val json = getJson("/seasons/$year/${season.lowercase()}?page=$page&limit=20&sfw=true", "seasons:$year:$season:p$page")
-        return withContext(Dispatchers.Default) { parseAnimePage(json) }
+    suspend fun getSeason(year: Int, season: String, page: Int = 1, showAdult: Boolean = false): PageResult<Anime> {
+        val sfwParam = if (showAdult) "" else "&sfw=true"
+        val json = getJson("/seasons/$year/${season.lowercase()}?page=$page&limit=20$sfwParam", "seasons:$year:$season:p$page")
+        return withContext(Dispatchers.Default) { parseAnimePage(json, showAdult) }
     }
 
-    suspend fun getScheduleForWeekday(weekday: String): List<AiringScheduleItem> {
-        val json = getJson("/schedules?filter=${weekday.lowercase()}&sfw=true&limit=25", "schedules:${weekday.lowercase()}")
+    suspend fun getScheduleForWeekday(weekday: String, showAdult: Boolean = false): List<AiringScheduleItem> {
+        val sfwParam = if (showAdult) "" else "&sfw=true"
+        val json = getJson("/schedules?filter=${weekday.lowercase()}$sfwParam&limit=25", "schedules:${weekday.lowercase()}")
         return withContext(Dispatchers.Default) {
             val arr = json.optJSONArray("data") ?: JSONArray()
             val nowSec = System.currentTimeMillis() / 1000L
@@ -285,7 +301,10 @@ object JikanProvider {
                 for (i in 0 until arr.length()) {
                     runCatching {
                         val obj = arr.optJSONObject(i) ?: return@runCatching
-                        add(AiringScheduleItem(anime = parseAnime(obj), episode = 1, airingAtSeconds = nowSec))
+                        val parsed = parseAnime(obj)
+                        if (showAdult || !parsed.resolvedIsAdult) {
+                            add(AiringScheduleItem(anime = parsed, episode = 1, airingAtSeconds = nowSec))
+                        }
                     }.onFailure {
                         HttpDebugLog.recordError("MAL SKIP BAD SCHED ITEM: ${it.message}")
                     }
@@ -428,9 +447,9 @@ object JikanProvider {
         val map = defaultGenreIdMap.toMutableMap()
         val out = mutableListOf<FilterCatalogItem>()
         val filters = if (showAdult) {
-            listOf("genres" to "Genre", "themes" to "Theme", "demographics" to "Demographic", "explicit_genres" to "Explicit")
+            listOf("genres" to "GENRES", "themes" to "THEMES", "demographics" to "DEMOGRAPHICS", "explicit_genres" to "MATURE (18+)")
         } else {
-            listOf("genres" to "Genre", "themes" to "Theme", "demographics" to "Demographic")
+            listOf("genres" to "GENRES", "themes" to "THEMES", "demographics" to "DEMOGRAPHICS")
         }
         for ((apiFilter, catLabel) in filters) {
             runCatching {
@@ -440,7 +459,7 @@ object JikanProvider {
                     val obj = arr.optJSONObject(i) ?: continue
                     val name = obj.optString("name").cleanText() ?: continue
                     val id = obj.optInt("mal_id")
-                    val isAdult = name.equals("Hentai", true) || apiFilter == "explicit_genres"
+                    val isAdult = name.equals("Hentai", true) || name.equals("Erotica", true) || apiFilter == "explicit_genres"
                     if (!showAdult && isAdult) continue
                     if (id > 0) map[name.lowercase()] = id
                     out.add(FilterCatalogItem(name = name, category = catLabel, isAdult = isAdult))
@@ -448,36 +467,54 @@ object JikanProvider {
             }
         }
         genreIdMap = map
-        return out.distinctBy { it.name.lowercase() }
+        return com.example.data.repository.StaticFilterCatalog.mergeWithStatic(out, showAdult)
     }
 
     suspend fun getGenres(): List<String> =
-        getFilterCatalog(showAdult = false).filter { it.category == "Genre" }.map { it.name }
-            .ifEmpty { defaultGenreIdMap.keys.sorted().map { it.replaceFirstChar { c -> c.uppercase() } } }
+        getFilterCatalog(showAdult = false).filter { it.category == "GENRES" }.map { it.name }
 
-    suspend fun getRandomPopular(): Anime? {
+    suspend fun getRandomPopular(showAdult: Boolean = false): Anime? {
         val page = Random.nextInt(1, 6)
-        return getTop("bypopularity", page, 20).items.randomOrNull()
+        return getTop("bypopularity", page, 20, showAdult).items.randomOrNull()
     }
 
-    private fun parseAnimePage(json: JSONObject): PageResult<Anime> {
+    internal fun parseAnimePage(json: JSONObject, showAdult: Boolean = false): PageResult<Anime> {
         val pag = json.optJSONObject("pagination")
         val hasNext = pag?.optBoolean("has_next_page", false) == true
         val total = pag?.optJSONObject("items")?.let { itemsObj ->
             if (!itemsObj.isNull("total")) itemsObj.optInt("total") else null
         }
         val arr = json.optJSONArray("data") ?: JSONArray()
+        var parsed = 0
+        var dropped = 0
         val list = buildList(arr.length()) {
             for (i in 0 until arr.length()) {
-                runCatching {
-                    val obj = arr.optJSONObject(i) ?: return@runCatching
-                    add(parseAnime(obj))
-                }.onFailure {
+                val obj = arr.optJSONObject(i)
+                if (obj == null) {
+                    dropped++
+                    continue
+                }
+                val item = runCatching { parseAnime(obj) }.onFailure {
                     HttpDebugLog.recordError("MAL SKIP BAD ITEM #$i: ${it.message}")
+                }.getOrNull()
+                if (item == null) {
+                    dropped++
+                    continue
+                }
+                parsed++
+                if (showAdult || !item.resolvedIsAdult) {
+                    add(item)
                 }
             }
         }
-        return PageResult(list, hasNext, AnimeSource.JIKAN, totalCount = total)
+        if (arr.length() > 0) {
+            HttpDebugLog.recordRequest("MAL", "parse:anime", 200, 1L, arr.toString().length, cacheHit = true, note = "parsed $parsed / dropped $dropped")
+            if (dropped * 2 > arr.length()) {
+                throw TerminalApiException(500, "ERR MAL // PAYLOAD SCHEMA DRIFT (dropped $dropped/${arr.length()})")
+            }
+        }
+        val warning = if (dropped > 0 && arr.length() > 0) "MAL dropped $dropped/${arr.length()} malformed items" else null
+        return PageResult(list, hasNext, AnimeSource.JIKAN, totalCount = total, dropWarning = warning)
     }
 
     private fun parseAnime(a: JSONObject): Anime {
@@ -593,6 +630,14 @@ object JikanProvider {
             ?: trailerObj?.optString("youtube_id")?.cleanText()?.let { "https://www.youtube.com/watch?v=$it" }
 
         val parsedScore = if (a.isNull("score")) null else a.optDouble("score", Double.NaN).takeIf { !it.isNaN() && it > 0 }
+        val ratingStr = a.optString("rating").cleanText()
+        val explicitGenresArr = a.optJSONArray("explicit_genres") ?: JSONArray()
+        val explicitNames = List(explicitGenresArr.length()) {
+            explicitGenresArr.optJSONObject(it)?.optString("name")?.cleanText()
+        }.filterNotNull()
+        val isAdult = explicitNames.isNotEmpty() ||
+            ratingStr?.startsWith("Rx", ignoreCase = true) == true ||
+            genres.any { it.equals("Hentai", true) || it.equals("Erotica", true) }
 
         return Anime(
             uid = "jikan:$id",
@@ -625,11 +670,12 @@ object JikanProvider {
             year = if (a.isNull("year")) null else a.optInt("year").takeIf { it > 0 },
             startDate = startDate,
             endDate = endDate,
-            ageRating = a.optString("rating").cleanText(),
+            ageRating = ratingStr,
+            isAdult = isAdult,
             sourceMaterial = a.optString("source").cleanText(),
             synonyms = synonyms,
             licensedBy = licensors,
-            genres = genres,
+            genres = (genres + explicitNames).distinct(),
             tags = tags,
             studios = studios,
             producers = producers,

@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,11 +14,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -61,6 +64,8 @@ fun TuiPosterImage(
     targetWidthDp: Int = 140,
     allowExtraLarge: Boolean = false,
     isPinnedOffline: Boolean = false,
+    isAdult: Boolean = false,
+    blurExplicitPosters: Boolean = TuiTheme.settings.blurExplicitPosters,
     coverColorHex: String? = null,
     contentScale: ContentScale = ContentScale.Crop,
     showBorder: Boolean = true
@@ -89,9 +94,12 @@ fun TuiPosterImage(
 
     val requireTapToLoad = dataSaverActive && settings.tapToLoadImages && !isPinnedOffline && !allowExtraLarge
     var tapLoaded by remember(resolvedUrl) { mutableStateOf(false) }
+    var retryNonce by remember(resolvedUrl) { mutableIntStateOf(0) }
+    var revealedExplicit by remember(resolvedUrl) { mutableStateOf(false) }
+    val shouldBlurExplicit = isAdult && blurExplicitPosters && !revealedExplicit
     val shouldLoadNetwork = !resolvedUrl.isNullOrBlank() && (!requireTapToLoad || tapLoaded)
 
-    var state by remember(resolvedUrl, shouldLoadNetwork) {
+    var state by remember(resolvedUrl, shouldLoadNetwork, retryNonce) {
         mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
     }
 
@@ -126,18 +134,22 @@ fun TuiPosterImage(
     val targetPxH = remember(targetPxW) { (targetPxW * 1.42f).roundToInt() }
     val context = LocalContext.current
 
-    val imageRequest = remember(resolvedUrl, targetPxW, targetPxH, net.isOnline) {
+    val imageRequest = remember(resolvedUrl, targetPxW, targetPxH, retryNonce) {
         if (resolvedUrl.isNullOrBlank()) null
         else ImageRequest.Builder(context)
             .data(resolvedUrl)
+            .setParameter("retry", retryNonce, memoryCacheKey = null)
             .size(targetPxW, targetPxH)
             .allowRgb565(true)
             .diskCachePolicy(CachePolicy.ENABLED)
             .memoryCachePolicy(CachePolicy.ENABLED)
-            .networkCachePolicy(if (net.isOnline) CachePolicy.ENABLED else CachePolicy.READ_ONLY)
+            .networkCachePolicy(CachePolicy.ENABLED)
             .crossfade(140)
             .build()
     }
+
+    val canTapErrorRetry = !resolvedUrl.isNullOrBlank() && state is AsyncImagePainter.State.Error
+    val canTapLoad = requireTapToLoad && !tapLoaded && !resolvedUrl.isNullOrBlank()
 
     Box(
         modifier = modifier
@@ -148,9 +160,15 @@ fun TuiPosterImage(
                 else Modifier
             )
             .then(
-                if (requireTapToLoad && !tapLoaded && !resolvedUrl.isNullOrBlank()) {
-                    Modifier.clickable { tapLoaded = true }
-                } else Modifier
+                when {
+                    shouldBlurExplicit -> Modifier.clickable { revealedExplicit = true }
+                    canTapLoad -> Modifier.clickable { tapLoaded = true }
+                    canTapErrorRetry -> Modifier.clickable {
+                        state = AsyncImagePainter.State.Loading(painter = null)
+                        retryNonce++
+                    }
+                    else -> Modifier
+                }
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -161,11 +179,13 @@ fun TuiPosterImage(
                 contentScale = contentScale,
                 colorFilter = colorFilter,
                 onState = { state = it },
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (shouldBlurExplicit) Modifier.blur(18.dp) else Modifier)
             )
         }
 
-        if (requireTapToLoad && !tapLoaded && !resolvedUrl.isNullOrBlank()) {
+        if (canTapLoad) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -197,9 +217,9 @@ fun TuiPosterImage(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "[ NO IMG ]",
+                    text = if (canTapErrorRetry) "[ NO IMG\nTAP RETRY ]" else "[ NO IMG ]",
                     style = type.microLabel,
-                    color = colors.inkDim,
+                    color = if (canTapErrorRetry) colors.accentText else colors.inkDim,
                     textAlign = TextAlign.Center
                 )
                 Text(
@@ -211,7 +231,7 @@ fun TuiPosterImage(
             }
         } else if (state is AsyncImagePainter.State.Loading) {
             TuiBlockSpinner(color = colors.ink)
-        } else if (state is AsyncImagePainter.State.Success) {
+        } else if (state is AsyncImagePainter.State.Success && !shouldBlurExplicit) {
             // Pure vector halftone overlay (no extra image requests)
             val dotAlpha = if (settings.posterFx == PosterFxMode.MONO_DITHER) 0.18f else 0.07f
             val dotStep = if (settings.posterFx == PosterFxMode.MONO_DITHER) 4.dp else 6.dp
@@ -232,6 +252,37 @@ fun TuiPosterImage(
                     }
                     y += step
                     row++
+                }
+            }
+        }
+
+        if (shouldBlurExplicit) {
+            val veilAlpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.45f else 0.96f
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.surface2.copy(alpha = veilAlpha)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier
+                        .background(colors.bg.copy(alpha = 0.90f), RoundedCornerShape(2.dp))
+                        .border(1.dp, colors.err, RoundedCornerShape(2.dp))
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "18+ BLURRED",
+                        style = type.microLabel,
+                        color = colors.err,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "TAP TO REVEAL",
+                        style = type.microLabel,
+                        color = colors.ink,
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
         }

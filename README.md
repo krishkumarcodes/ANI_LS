@@ -13,8 +13,8 @@
   <a href="https://github.com/krishkumarcodes/ANI_LS/releases/latest">
     <img src="https://img.shields.io/github/v/release/krishkumarcodes/ANI_LS?label=STABLE%20RELEASE&color=C63D14&labelColor=0E0E0C&style=for-the-badge" alt="Latest Release" />
   </a>
-  <a href="https://github.com/krishkumarcodes/ANI_LS/releases/download/v1.0.3/ANI_LS-v1.0.3-stable.apk">
-    <img src="https://img.shields.io/badge/DOWNLOAD-APK%20v1.0.3-25592E?style=for-the-badge&logo=android&logoColor=white&labelColor=0E0E0C" alt="Download APK v1.0.3" />
+  <a href="https://github.com/krishkumarcodes/ANI_LS/releases/download/v1.0.5/ANI_LS-v1.0.5-stable.apk">
+    <img src="https://img.shields.io/badge/DOWNLOAD-APK%20v1.0.5-25592E?style=for-the-badge&logo=android&logoColor=white&labelColor=0E0E0C" alt="Download APK v1.0.5" />
   </a>
   <a href="./LICENSE">
     <img src="https://img.shields.io/github/license/krishkumarcodes/ANI_LS?label=LICENSE&color=1A1A17&labelColor=E4E0D3&style=for-the-badge" alt="MIT License" />
@@ -52,7 +52,7 @@
 
 Most anime tracking apps feel like ad-heavy feeds wrapped around a single fragile API. I wanted something fast, quiet, and local-first—an instrument that looks like a dot-matrix notebook / Unix terminal, keeps your entire library on-device with zero login walls, and stays fast even on sketchy mobile connections.
 
-`ANI_LS` talks to **AniList**, **MyAnimeList (via Jikan v4)**, and **Kitsu** behind a unified token-bucket + circuit-breaker layer, renders crisp 8×8 pixel icons instead of mismatched emojis, and lets posters carry the only color on screen.
+`ANI_LS` talks to **AniList**, **MyAnimeList (via Jikan v4)**, **Kitsu**, and **Shikimori** behind a unified token-bucket + circuit-breaker layer (with **AnimeThemes** OP/ED and **trace.moe** screenshot search), renders crisp 8×8 pixel icons instead of mismatched emojis, and lets posters carry the only color on screen.
 
 ---
 
@@ -67,12 +67,12 @@ Most anime tracking apps feel like ad-heavy feeds wrapped around a single fragil
     <td align="center" width="320">
       <br/>
       <strong>LATEST STABLE BUILD</strong><br/>
-      <code>v1.0.3</code> · Android 7.0+ (API 24–36)<br/><br/>
-      <a href="https://github.com/krishkumarcodes/ANI_LS/releases/download/v1.0.3/ANI_LS-v1.0.3-stable.apk">
-        <img src="https://img.shields.io/badge/%E2%AC%87%20%20GET%20STABLE%20APK-v1.0.3%20(21%20MB)-C63D14?style=for-the-badge&labelColor=0E0E0C" alt="Download Stable APK v1.0.3" />
+      <code>v1.0.5</code> · Android 7.0+ (API 24–36)<br/><br/>
+      <a href="https://github.com/krishkumarcodes/ANI_LS/releases/download/v1.0.5/ANI_LS-v1.0.5-stable.apk">
+        <img src="https://img.shields.io/badge/%E2%AC%87%20%20GET%20STABLE%20APK-v1.0.5%20(22%20MB)-C63D14?style=for-the-badge&labelColor=0E0E0C" alt="Download Stable APK v1.0.5" />
       </a><br/><br/>
-      <a href="./apk/ANI_LS-v1.0.3-stable.apk">Repo APK (<code>apk/ANI_LS-v1.0.3-stable.apk</code>)</a><br/>
-      <a href="./CHANGELOG.md">Changelog</a> · <a href="./UI_AUDIT.md">UI Audit</a> · <a href="./OPTIMIZATION_AUDIT.md">Perf Audit</a>
+      <a href="./apk/ANI_LS-v1.0.5-stable.apk">Repo APK (<code>apk/ANI_LS-v1.0.5-stable.apk</code>)</a><br/>
+      <a href="./CHANGELOG.md">Changelog</a> · <a href="./FIX_AUDIT.md">Fix Audit</a> · <a href="./UI_AUDIT.md">UI Audit</a> · <a href="./OPTIMIZATION_AUDIT.md">Perf Audit</a>
       <br/><br/>
     </td>
     <td width="480">
@@ -88,8 +88,20 @@ Most anime tracking apps feel like ad-heavy feeds wrapped around a single fragil
         </thead>
         <tbody>
           <tr>
-            <td><code>v1.0.3</code></td>
+            <td><code>v1.0.5</code></td>
             <td><strong><code>STABLE</code></strong></td>
+            <td><a href="./apk/ANI_LS-v1.0.5-stable.apk"><code>ANI_LS-v1.0.5-stable.apk</code></a></td>
+            <td><a href="./CHANGELOG.md">4th Source (Shikimori), Self-Test/Recover, 18+ Blur &amp; Catalog</a></td>
+          </tr>
+          <tr>
+            <td><code>v1.0.4</code></td>
+            <td><code>ARCHIVED</code></td>
+            <td><a href="./apk/ANI_LS-v1.0.4-stable.apk"><code>ANI_LS-v1.0.4-stable.apk</code></a></td>
+            <td><a href="./CHANGELOG.md">Startup Crash Fix, Font Hardening &amp; Key Dedupe</a></td>
+          </tr>
+          <tr>
+            <td><code>v1.0.3</code></td>
+            <td><code>ARCHIVED</code></td>
             <td><a href="./apk/ANI_LS-v1.0.3-stable.apk"><code>ANI_LS-v1.0.3-stable.apk</code></a></td>
             <td><a href="./CHANGELOG.md">8 Palettes, Operator Hero, Tri-State Find, Stats Drill-Down</a></td>
           </tr>
@@ -123,7 +135,7 @@ Most anime tracking apps feel like ad-heavy feeds wrapped around a single fragil
 
 ## 🎨 Palettes & Typography
 
-Every palette in `v1.0.3` ships with verified **WCAG 2.1 AA (`>= 4.5:1`)** text & inverted selection contrast tokens (`selBg` / `selFg` / `selSub` / `accentText`), enforced automatically by unit tests.
+Every palette in `v1.0.5` ships with verified **WCAG 2.1 AA (`>= 4.5:1`)** text & inverted selection contrast tokens (`selBg` / `selFg` / `selSub` / `accentText`), enforced automatically by unit tests.
 
 <div align="center">
   <img src="./assets/themes-preview.svg" alt="ANI_LS 8 Themes Preview" width="100%" />
@@ -166,10 +178,10 @@ Every palette in `v1.0.3` ships with verified **WCAG 2.1 AA (`>= 4.5:1`)** text 
     <td width="50%" valign="top">
       <h3><code>FND</code> // Tri-State Discovery</h3>
       <ul>
-        <li>Live debounced search (<code>&gt; search anime_</code>) with sequence guard, recent chips &amp; popular tags</li>
-        <li>Tri-state genre &amp; full-source tag filters (<code>include</code> → <code>exclude (−)</code> → <code>clear</code>) via <code>[ MORE ▾ ]</code></li>
-        <li>Year range picker, 0.5-step min score bar, up to 10 saved filter presets &amp; debounced <code>[ APPLY (N) ]</code> live count</li>
-        <li><code>GRID</code> (2/3-column toggle) · <code>LIST</code> · <code>TABLE</code> with infinite scroll</li>
+        <li>Live debounced search (<code>&gt; search anime_</code>) + zero-permission <strong><code>[ SCREENSHOT ]</code></strong> frame lookup via <strong>trace.moe</strong></li>
+        <li>Expandable, searchable full-source genre/tag catalog (<code>[ EXPAND ▾ ]</code>) with tri-state filters (<code>include</code> → <code>exclude (−)</code> → <code>clear</code>)</li>
+        <li>Strict <code>18+</code> gating (OFF by default) + tap-to-reveal explicit poster blur veil across Android 7.0+</li>
+        <li>Year range picker, 0.5-step min score bar, up to 10 saved filter presets &amp; <code>GRID | LIST | TABLE</code> views</li>
       </ul>
     </td>
   </tr>
@@ -186,7 +198,7 @@ Every palette in `v1.0.3` ships with verified **WCAG 2.1 AA (`>= 4.5:1`)** text 
     <td width="50%" valign="top">
       <h3><code>CAL</code> // Local Airing Schedule</h3>
       <ul>
-        <li>Synced directly to the global top-bar source health indicator (<code>AL● MAL◐ KT○</code>)</li>
+        <li>Synced directly to the global top-bar source health indicator (<code>AL● MAL◐ KT○ SH●</code>)</li>
         <li><code>MON–SUN</code> day strip with per-day episode counts &amp; <code>[ TODAY ]</code> jump</li>
         <li>Grouped cleanly into <code>AIRED</code> / <code>NOW</code> / <code>UPCOMING</code> with <code>MY LIST</code> filtering</li>
         <li>Quick <code>[ + LIST ]</code> / <code>✓ IN LIST</code> toggle directly from any slot</li>
@@ -199,16 +211,16 @@ Every palette in `v1.0.3` ships with verified **WCAG 2.1 AA (`>= 4.5:1`)** text 
       <ul>
         <li>Tappable <code>SRC: XX ▾</code> cross-source switcher + sticky action bar</li>
         <li>Sticky tabs: <code>OVERVIEW | EPISODES | CAST | STATS | RELATED</code></li>
-        <li>Spoiler-toggle tags, clickable studio search, OP/ED themes, score/status histograms, and <code>[ ≤ MARK ]</code> episode batch check</li>
-        <li>On-demand <strong><code>[ COMPARE SOURCES ]</code></strong> across AniList, MAL &amp; Kitsu</li>
+        <li>Spoiler-toggle tags, clickable studio search, lazy <strong>AnimeThemes</strong> OP/ED tracks, score/status histograms, and <code>[ ≤ MARK ]</code> batch check</li>
+        <li>On-demand <strong><code>[ COMPARE SOURCES ]</code></strong> across AniList, MAL, Kitsu &amp; Shikimori</li>
       </ul>
     </td>
     <td width="50%" valign="top">
       <h3><code>SYS</code> + <code>DEBUG</code> + <code>&gt;_</code> // Telemetry &amp; CLI</h3>
       <ul>
         <li>Tap any chart, status bar, decade, studio, or 7×12 square heatmap cell to drill down</li>
-        <li><strong>Data Saver</strong> (<code>AUTO | ON | OFF</code>), <strong>HD Posters</strong>, <strong>Tap-to-Load</strong> &amp; typed <code>RESET</code> / 18+ safety gates</li>
-        <li><strong><code>SYS &gt; DEBUG</code></strong>: live HTTP ring buffer, byte usage &amp; mock failure injector</li>
+        <li><strong>Data Saver</strong> (<code>AUTO | ON | OFF</code>), <strong>HD Posters</strong>, per-provider toggles/URL overrides &amp; typed <code>RESET</code> / 18+ safety gates</li>
+        <li><strong><code>SYS &gt; DEBUG</code></strong>: live HTTP ring buffer, <code>[ RUN SELF-TEST ]</code>, <code>[ COPY REPORT ]</code>, <code>[ RECOVER ]</code> &amp; failure injector</li>
         <li>Keyboard-docked <strong><code>&gt;_</code> Terminal</strong> with autocomplete, scrollable output &amp; 20-command history</li>
       </ul>
     </td>
@@ -219,24 +231,32 @@ Every palette in `v1.0.3` ships with verified **WCAG 2.1 AA (`>= 4.5:1`)** text 
 
 ## 🌐 Multi-Source Engine
 
-Zero API keys, zero accounts, zero tracking. Every screen runs on top of `AnimeRepository` with per-provider rate limiters, request deduplication, L1/Room L2 caching, and automatic failover:
+Zero API keys, zero accounts, zero tracking. Every screen runs on top of `AnimeRepository` with per-provider rate limiters, request deduplication, L1/Room L2 caching, self-healing failover, and a central `ProviderRegistry`:
 
 ```text
-  UI / ViewModels ──▶ AnimeRepository (v3 TTL Cache + 3-Fail Circuit Breaker)
+  UI / ViewModels ──▶ AnimeRepository (v4 TTL Cache + Advisory Breaker + Auto-Failover)
                              │
                              ▼
      NetworkClient (Token Buckets + USER/BG Priority + In-Flight Dedupe)
-           ┌─────────────────┼─────────────────┐
-           ▼                 ▼                 ▼
-    AniListProvider     JikanProvider     KitsuProvider
-     (<= 30 req/min)    (>= 400ms / 3rps)   (<= 5 req/sec)
+         ┌───────────────────┼───────────────────┬───────────────────┐
+         ▼                   ▼                   ▼                   ▼
+  AniListProvider      JikanProvider       KitsuProvider     ShikimoriProvider
+   (<= 30 req/min)    (>= 400ms / 3rps)   (<= 5 req/sec)     (<= 5rps / 90rpm)
+                                                 │
+                             ┌───────────────────┴───────────────────┐
+                             ▼                                       ▼
+                    AnimeThemesProvider                      TraceMoeProvider
+                      (OP/ED Metadata)                     (Screenshot Lookup)
 ```
 
 | Provider | Protocol | Rate Limit &amp; Payload Notes |
 | :--- | :--- | :--- |
 | **AniList** `[AL]` | GraphQL (`graphql.anilist.co`) | `<= 30/min` token bucket, `Retry-After` jitter backoff, minimal `LIST_CARD_FIELDS` |
-| **Jikan / MAL** `[MAL]` | REST v4 (`api.jikan.moe/v4`) | `>= 400ms` spacing, lazy Detail sub-calls (episodes, pictures, themes), 3-fail 60s breaker |
+| **Jikan / MAL** `[MAL]` | REST v4 (`api.jikan.moe/v4`) | `>= 400ms` spacing, lazy Detail sub-calls (episodes, pictures, themes), lenient item parser |
 | **Kitsu** `[KT]` | JSON:API (`kitsu.io/api/edge`) | `<= 5/s` bucket, sparse `fields[anime]`, hyphenated slug normalization &amp; MAL ID mapping |
+| **Shikimori** `[SH]` | REST v1 (`shikimori.one/api`) | `<= 5/s` &amp; `<= 90/min`, MAL-linked IDs, calendar/roles/genres, `censored` 18+ gating |
+| **AnimeThemes** | REST (`api.animethemes.moe`) | 7-day cached OP/ED enrichment with safe `[ OPEN ↗ ]` browser links |
+| **trace.moe** | Multipart REST (`api.trace.moe`) | Optional `FND` screenshot search via zero-permission Android Photo Picker |
 
 ---
 
@@ -336,4 +356,4 @@ Or use `./scripts/release.sh <version> "<summary>"` to bump `versionCode`/`versi
 ## 📄 License & Disclaimer
 
 - Open-source under the **[MIT License](./LICENSE)** © 2026 **`@krishkumarcodes`**.
-- Anime metadata, posters, and airing schedules are sourced directly from **AniList**, **MyAnimeList (via Jikan)**, and **Kitsu**. `ANI_LS` is an independent client and is not affiliated with any upstream provider.
+- Anime metadata, posters, themes, and airing schedules are sourced directly from **AniList**, **MyAnimeList (via Jikan)**, **Kitsu**, **Shikimori**, **AnimeThemes**, and **trace.moe**. `ANI_LS` is an independent client and is not affiliated with any upstream provider.

@@ -354,16 +354,19 @@ private fun AniLsRootShell(appViewModel: AppViewModel) {
                                         color = colors.warn
                                     )
                                 }
-                                // Clickable 3-dot source health indicator
+                                // Clickable source health indicator (enabled providers)
+                                val visibleSources = remember(settings.enabledProviders, settings.providerOrder) {
+                                    settings.providerOrder.filter { settings.isProviderEnabled(it) }.ifEmpty { AnimeSource.entries }
+                                }
                                 Row(
                                     modifier = Modifier
                                         .clickable { appViewModel.setSourceSheetOpen(true) }
                                         .padding(vertical = 1.dp)
                                         .testTag("source_health_strip"),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    AnimeSource.entries.forEach { src ->
+                                    visibleSources.forEach { src ->
                                         val h = serverHealth[src]?.status ?: SourceStatus.CHECKING
                                         val dot = when (h) {
                                             SourceStatus.OK -> "●"
@@ -381,12 +384,16 @@ private fun AniLsRootShell(appViewModel: AppViewModel) {
                                             Text(
                                                 text = src.shortCode,
                                                 style = type.microLabel,
-                                                color = if (src == settings.primarySource) colors.ink else colors.inkDim
+                                                color = if (src == settings.primarySource) colors.ink else colors.inkDim,
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                             Text(
                                                 text = dot,
                                                 style = type.microLabel,
-                                                color = dotColor
+                                                color = dotColor,
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         }
                                     }

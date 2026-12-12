@@ -57,7 +57,7 @@ class AniLsApplication : Application(), ImageLoaderFactory {
                 .collect { limitMb ->
                     if (limitMb != currentCacheLimitMb) {
                         currentCacheLimitMb = limitMb
-                        Coil.setImageLoader(buildImageLoader(limitMb))
+                        runCatching { Coil.setImageLoader(buildImageLoader(limitMb)) }
                     }
                 }
         }
@@ -66,7 +66,7 @@ class AniLsApplication : Application(), ImageLoaderFactory {
     override fun newImageLoader(): ImageLoader = buildImageLoader(currentCacheLimitMb)
 
     private fun buildImageLoader(limitMb: Int): ImageLoader {
-        return ImageLoader.Builder(this)
+        val builder = ImageLoader.Builder(this)
             .okHttpClient { NetworkClient.imageOkHttp }
             .allowRgb565(true)
             .memoryCache {
@@ -74,14 +74,18 @@ class AniLsApplication : Application(), ImageLoaderFactory {
                     .maxSizePercent(0.18)
                     .build()
             }
-            .diskCache {
-                DiskCache.Builder()
-                    .directory(File(cacheDir, POSTER_CACHE_DIR))
-                    .maxSizeBytes(limitMb.toLong() * 1024L * 1024L)
-                    .build()
-            }
             .crossfade(true)
-            .build()
+
+        runCatching {
+            val dir = File(cacheDir, POSTER_CACHE_DIR).apply { mkdirs() }
+            DiskCache.Builder()
+                .directory(dir)
+                .maxSizeBytes(limitMb.toLong() * 1024L * 1024L)
+                .build()
+        }.getOrNull()?.let { cache ->
+            builder.diskCache { cache }
+        }
+        return builder.build()
     }
 
     fun getImageCacheBytes(): Long {

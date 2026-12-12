@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -40,11 +41,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -408,30 +415,33 @@ fun TuiTabs(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .height(48.dp)
             .background(colors.surface)
-            .border(1.dp, colors.line, RoundedCornerShape(2.dp))
+            .border(1.dp, colors.line, RoundedCornerShape(2.dp)),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         tabs.forEachIndexed { index, title ->
             val active = index == selectedIndex
-            Column(
+            Box(
                 modifier = Modifier
                     .weight(1f)
-                    .defaultMinSize(minHeight = 44.dp)
+                    .fillMaxHeight()
                     .clickable { onSelect(index) }
-                    .padding(top = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier.padding(horizontal = 4.dp)
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 4.dp)
                 ) {
                     if (showKeyHints) {
                         Text(
                             text = "^${index + 1} ",
                             style = type.microLabel,
-                            color = if (active) colors.accentText else colors.inkDim
+                            color = if (active) colors.accentText else colors.inkDim,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                     Text(
@@ -439,15 +449,174 @@ fun TuiTabs(
                         style = type.microLabel,
                         color = if (active) colors.ink else colors.inkDim,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Spacer(Modifier.height(6.dp))
                 Box(
                     modifier = Modifier
+                        .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .height(2.dp)
                         .background(if (active) colors.accent else Color.Transparent)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun TuiToggleRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    hint: String? = null,
+    testTag: String? = null
+) {
+    val colors = TuiTheme.colors
+    val type = TuiTheme.type
+    val hapticsEnabled = TuiTheme.settings.hapticsEnabled
+    val haptic = LocalHapticFeedback.current
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 56.dp)
+            .background(colors.bg, RoundedCornerShape(2.dp))
+            .border(1.dp, colors.line, RoundedCornerShape(2.dp))
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+            .semantics { toggleableState = ToggleableState(checked) }
+            .clickable(role = Role.Switch) {
+                if (hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(!checked)
+            }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label.uppercase(),
+                style = type.microLabel,
+                color = colors.ink,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!hint.isNullOrBlank()) {
+                Text(
+                    text = hint.uppercase(),
+                    style = type.microLabel,
+                    color = colors.inkDim,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .width(84.dp)
+                .height(36.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .border(1.dp, colors.line, RoundedCornerShape(2.dp))
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(if (!checked) colors.selBg else colors.surface),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "OFF",
+                    style = type.microLabel,
+                    color = if (!checked) colors.selFg else colors.inkDim,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(colors.line)
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(if (checked) colors.selBg else colors.surface),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "ON",
+                    style = type.microLabel,
+                    color = if (checked) colors.selFg else colors.inkDim,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun TuiSegmented(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = TuiTheme.colors
+    val type = TuiTheme.type
+    val hapticsEnabled = TuiTheme.settings.hapticsEnabled
+    val haptic = LocalHapticFeedback.current
+
+    if (options.isEmpty()) return
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .border(1.dp, colors.line, RoundedCornerShape(2.dp))
+    ) {
+        options.forEachIndexed { idx, opt ->
+            val active = idx == selectedIndex
+            if (idx > 0) {
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .fillMaxHeight()
+                        .background(colors.line)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(if (active) colors.selBg else colors.surface)
+                    .clickable {
+                        if (hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelect(idx)
+                    }
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = opt.uppercase(),
+                    style = type.microLabel,
+                    color = if (active) colors.selFg else colors.ink,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
                 )
             }
         }
@@ -551,32 +720,49 @@ fun TuiAsciiEmpty(
 fun TuiErrorBanner(
     message: String,
     onRetry: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSwitchSource: (() -> Unit)? = null,
+    switchSourceLabel: String = "TRY ANOTHER SOURCE"
 ) {
     val colors = TuiTheme.colors
     val type = TuiTheme.type
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .background(colors.surface, RoundedCornerShape(2.dp))
             .border(1.dp, colors.err, RoundedCornerShape(2.dp))
             .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
             text = message.uppercase(),
             style = type.microLabel,
-            color = colors.err,
-            modifier = Modifier.weight(1f)
+            color = colors.err
         )
-        if (onRetry != null) {
-            Spacer(Modifier.width(8.dp))
-            TuiBtn(
-                label = "RETRY NOW",
-                onClick = onRetry,
-                variant = TuiBtnVariant.OUTLINE
-            )
+        if (onRetry != null || onSwitchSource != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (onRetry != null) {
+                    TuiBtn(
+                        label = "RETRY",
+                        onClick = onRetry,
+                        minHeight = 38.dp,
+                        variant = TuiBtnVariant.OUTLINE,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (onSwitchSource != null) {
+                    TuiBtn(
+                        label = switchSourceLabel,
+                        onClick = onSwitchSource,
+                        minHeight = 38.dp,
+                        variant = TuiBtnVariant.ACCENT,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
         }
     }
 }

@@ -14,15 +14,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
 data class CalendarUiState(
     val globalSource: AnimeSource = AnimeSource.ANILIST,
     val scheduleSource: AnimeSource = AnimeSource.ANILIST,
+    val isFallback: Boolean = false,
+    val sourceNotice: String? = null,
     val weekOffset: Int = 0,
     val weekNumber: Int = Calendar.getInstance().get(Calendar.WEEK_OF_YEAR),
     val weekRangeLabel: String = "",
@@ -62,18 +64,31 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
 
     private var loadJob: Job? = null
 
+    private data class CalPrefsKey(
+        val primary: AnimeSource,
+        val fallback: Boolean,
+        val showAdult: Boolean,
+        val enabled: Map<AnimeSource, Boolean>,
+        val rev: Long
+    )
+
     init {
         viewModelScope.launch {
-            settingsRepo.settingsFlow
-                .map { it.primarySource to it.fallbackChain }
+            combine(settingsRepo.settingsFlow, animeRepo.recoverRevision) { s, rev ->
+                CalPrefsKey(s.primarySource, s.fallbackChain, s.showAdult, s.enabledProviders, rev)
+            }
                 .distinctUntilChanged()
-                .collect { (primary, _) ->
-                    val effective = if (primary == AnimeSource.JIKAN) AnimeSource.JIKAN else AnimeSource.ANILIST
+                .collect { (primary, _, _, _, rev) ->
+                    val effective = if (primary == AnimeSource.KITSU) AnimeSource.ANILIST else primary
+                    val notice = if (primary == AnimeSource.KITSU) {
+                        "KITSU HAS NO SCHEDULE API — USING AL / SH / MAL"
+                    } else null
                     _uiState.value = _uiState.value.copy(
                         globalSource = primary,
-                        scheduleSource = effective
+                        scheduleSource = effective,
+                        sourceNotice = notice
                     )
-                    loadWeek(_uiState.value.weekOffset, forceRefresh = false)
+                    loadWeek(_uiState.value.weekOffset, forceRefresh = rev > 0)
                 }
         }
     }
@@ -99,7 +114,20 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
         _uiState.value = _uiState.value.copy(myListOnly = value ?: !_uiState.value.myListOnly)
     }
 
+    fun tryAnotherSource() {
+        viewModelScope.launch {
+            val s = settingsRepo.settingsFlow.first()
+            val schedCapable = listOf(AnimeSource.ANILIST, AnimeSource.SHIKIMORI, AnimeSource.JIKAN)
+                .filter { s.isProviderEnabled(it) }
+                .ifEmpty { listOf(AnimeSource.ANILIST, AnimeSource.SHIKIMORI, AnimeSource.JIKAN) }
+            val next = schedCapable.firstOrNull { it != _uiState.value.scheduleSource } ?: schedCapable.first()
+            _uiState.value = _uiState.value.copy(scheduleSource = next)
+            loadWeek(_uiState.value.weekOffset, forceRefresh = true)
+        }
+    }
+
     fun refresh() {
+        NetworkMonitor.reprobe(app)
         loadWeek(_uiState.value.weekOffset, forceRefresh = true)
     }
 
@@ -107,6 +135,7 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             val settings = settingsRepo.settingsFlow.first()
+            animeRepo.updateSettingsSnapshot(settings)
             val src = _uiState.value.scheduleSource
             val mondayCal = Calendar.getInstance().apply {
                 firstDayOfWeek = Calendar.MONDAY
@@ -150,18 +179,19 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
             try {
                 val dayIdx = _uiState.value.selectedDayIndex
                 val selectedFullDay = dayFull[dayIdx]
-                val (rawItems, isCached) = animeRepo.getWeeklySchedule(
+                val res = animeRepo.getWeeklySchedule(
                     source = src,
                     startEpochSec = startSec,
                     endEpochSec = endSec,
                     weekdayName = selectedFullDay,
+                    showAdult = settings.showAdult,
                     allowFallback = settings.fallbackChain,
                     forceRefresh = forceRefresh
                 )
-                val deduped = rawItems.distinctBy { it.anime.uid to it.episode }.sortedBy { it.airingAtSeconds }
+                val deduped = res.items.distinctBy { it.anime.uid to it.episode }.sortedBy { it.airingAtSeconds }
 
                 val counts = mutableMapOf<Int, Int>()
-                if (src == AnimeSource.ANILIST) {
+                if (res.actualSource == AnimeSource.ANILIST || res.actualSource == AnimeSource.SHIKIMORI) {
                     val cal = Calendar.getInstance()
                     deduped.forEach { item ->
                         cal.timeInMillis = item.airingAtSeconds * 1000L
@@ -183,14 +213,16 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
                 _uiState.value = _uiState.value.copy(
                     loading = false,
                     refreshing = false,
+                    scheduleSource = res.actualSource,
+                    isFallback = res.isFallback,
                     weekItems = deduped,
                     dayCounts = counts,
-                    isOfflineCached = isCached,
-                    error = if (isCached) "ERR NET // OFFLINE // SHOWING CACHED SCHEDULE" else null
+                    isOfflineCached = res.isCachedOffline,
+                    error = if (res.isCachedOffline) "ERR NET // SHOWING CACHED SCHEDULE" else null
                 )
 
                 val net = NetworkMonitor.status.value
-                if (src == AnimeSource.JIKAN && net.isOnline && net.isWifi && !settings.resolveDataSaver(net)) {
+                if (res.actualSource == AnimeSource.JIKAN && net.isWifi && !settings.resolveDataSaver(net)) {
                     delay(600L)
                     val nextDay = dayFull[(dayIdx + 1) % 7]
                     runCatching {
@@ -199,6 +231,7 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
                             startEpochSec = startSec,
                             endEpochSec = endSec,
                             weekdayName = nextDay,
+                            showAdult = settings.showAdult,
                             allowFallback = false,
                             forceRefresh = false
                         )
@@ -216,7 +249,7 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
                 _uiState.value = _uiState.value.copy(
                     loading = false,
                     refreshing = false,
-                    error = "ERR NET // ${e.message?.take(42) ?: "SCHEDULE FAILED"}"
+                    error = "ERR NET // ${e.message?.take(60) ?: "SCHEDULE FAILED"}"
                 )
             }
         }

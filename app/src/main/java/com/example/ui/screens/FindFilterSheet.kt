@@ -27,11 +27,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AnimeFilter
+import com.example.data.model.AnimeSource
 import com.example.data.model.FilterCatalogItem
 import com.example.data.model.FilterPreset
 import com.example.data.model.SortOption
+import com.example.data.repository.StaticFilterCatalog
 import com.example.ui.components.TriFilterState
 import com.example.ui.components.TuiBottomSheet
 import com.example.ui.components.TuiBtn
@@ -39,6 +42,7 @@ import com.example.ui.components.TuiBtnVariant
 import com.example.ui.components.TuiChip
 import com.example.ui.components.TuiDottedDivider
 import com.example.ui.components.TuiSegBar
+import com.example.ui.components.TuiToggleRow
 import com.example.ui.theme.TuiTheme
 import java.util.Locale
 
@@ -59,7 +63,8 @@ fun FindFilterSheet(
     onDeletePreset: (String) -> Unit,
     onApply: (AnimeFilter) -> Unit,
     onReset: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    activeSource: AnimeSource = AnimeSource.ANILIST
 ) {
     val type = TuiTheme.type
     val colors = TuiTheme.colors
@@ -81,10 +86,20 @@ fun FindFilterSheet(
     var minScoreTenths by remember { mutableIntStateOf(currentFilter.minScoreTenths) }
     var studio by remember { mutableStateOf(currentFilter.studio) }
 
-    var showMoreTags by remember { mutableStateOf(false) }
+    var expandedCatalog by remember { mutableStateOf(false) }
     var tagSearch by remember { mutableStateOf("") }
     var savePresetOpen by remember { mutableStateOf(false) }
     var presetNameInput by remember { mutableStateOf("") }
+
+    // Ensure explicit terms are stripped immediately if user turns adult OFF
+    LaunchedEffect(globalShowAdult) {
+        if (!globalShowAdult) {
+            genres = genres.filterNot { StaticFilterCatalog.isExplicitName(it) }
+            excludedGenres = excludedGenres.filterNot { StaticFilterCatalog.isExplicitName(it) }
+            tags = tags.filterNot { StaticFilterCatalog.isExplicitName(it) }
+            excludedTags = excludedTags.filterNot { StaticFilterCatalog.isExplicitName(it) }
+        }
+    }
 
     val draft = remember(
         currentFilter.query, format, status, season, year, yearFrom, yearTo,
@@ -110,6 +125,48 @@ fun FindFilterSheet(
     LaunchedEffect(draft) {
         onDraftChange(draft)
     }
+
+    val effectiveCatalog = remember(filterCatalog, globalShowAdult) {
+        StaticFilterCatalog.mergeWithStatic(filterCatalog, globalShowAdult)
+    }
+
+    val toggleCatalogItem: (FilterCatalogItem) -> Unit = { item ->
+        val isGenreBucket = item.category == "GENRES" ||
+            item.name.equals("Erotica", ignoreCase = true) ||
+            item.name.equals("Hentai", ignoreCase = true)
+        val n = item.name
+        if (isGenreBucket) {
+            when {
+                n in genres -> {
+                    genres = genres - n
+                    excludedGenres = excludedGenres + n
+                }
+                n in excludedGenres -> excludedGenres = excludedGenres - n
+                else -> genres = genres + n
+            }
+        } else {
+            when {
+                n in tags -> {
+                    tags = tags - n
+                    excludedTags = excludedTags + n
+                }
+                n in excludedTags -> excludedTags = excludedTags - n
+                else -> tags = tags + n
+            }
+        }
+    }
+
+    val triStateFor: (FilterCatalogItem) -> TriFilterState = { item ->
+        val n = item.name
+        when {
+            n in genres || n in tags -> TriFilterState.INCLUDED
+            n in excludedGenres || n in excludedTags -> TriFilterState.EXCLUDED
+            else -> TriFilterState.NEUTRAL
+        }
+    }
+
+    val totalIncluded = genres.size + tags.size
+    val totalExcluded = excludedGenres.size + excludedTags.size
 
     TuiBottomSheet(title = "SEARCH FILTERS", onDismiss = onDismiss) {
         Column(
@@ -259,24 +316,22 @@ fun FindFilterSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(text = "SEASON & YEAR", style = type.microLabel, color = colors.inkDim)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = if (yearRangeMode) "[ SINGLE YEAR ]" else "[ RANGE ]",
-                        style = type.microLabel,
-                        color = colors.accentText,
-                        modifier = Modifier.clickable {
-                            yearRangeMode = !yearRangeMode
-                            if (yearRangeMode) {
-                                year = null
-                                yearFrom = yearFrom ?: 2015
-                                yearTo = yearTo ?: 2026
-                            } else {
-                                yearFrom = null
-                                yearTo = null
-                            }
+                Text(
+                    text = if (yearRangeMode) "[ SINGLE YEAR ]" else "[ RANGE ]",
+                    style = type.microLabel,
+                    color = colors.accentText,
+                    modifier = Modifier.clickable {
+                        yearRangeMode = !yearRangeMode
+                        if (yearRangeMode) {
+                            year = null
+                            yearFrom = yearFrom ?: 2015
+                            yearTo = yearTo ?: 2026
+                        } else {
+                            yearFrom = null
+                            yearTo = null
                         }
-                    )
-                }
+                    }
+                )
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 TuiChip(label = "ANY", selected = season == null, onClick = { season = null })
@@ -346,136 +401,205 @@ fun FindFilterSheet(
                 }
             )
 
-            // GENRES TRI-STATE (+ INCLUDE / − EXCLUDE)
+            // GENRES & EXPANDABLE CATALOG (TRI-STATE: + INCLUDE / − EXCLUDE / CLEAR)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "GENRES (TAP: + / −)  +${genres.size} −${excludedGenres.size}",
+                    text = "GENRES (+$totalIncluded −$totalExcluded)",
                     style = type.microLabel,
-                    color = colors.inkDim
+                    color = colors.inkDim,
+                    modifier = Modifier.weight(1f)
                 )
-                if (filterCatalog.isNotEmpty()) {
-                    Text(
-                        text = if (showMoreTags) "[ LESS TAGS ▴ ]" else "[ MORE TAGS ▾ ]",
-                        style = type.microLabel,
-                        color = colors.accentText,
-                        modifier = Modifier.clickable { showMoreTags = !showMoreTags }
-                    )
-                }
-            }
-            val genreNames = remember(availableGenres, filterCatalog) {
-                filterCatalog.filter { it.category.equals("Genre", true) }
-                    .map { it.name }
-                    .ifEmpty { availableGenres }
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                genreNames.forEach { g ->
-                    val st = when {
-                        g in genres -> TriFilterState.INCLUDED
-                        g in excludedGenres -> TriFilterState.EXCLUDED
-                        else -> TriFilterState.NEUTRAL
-                    }
-                    TuiChip(
-                        label = g,
-                        triState = st,
-                        onClick = {
-                            when (st) {
-                                TriFilterState.NEUTRAL -> genres = genres + g
-                                TriFilterState.INCLUDED -> {
-                                    genres = genres - g
-                                    excludedGenres = excludedGenres + g
-                                }
-                                TriFilterState.EXCLUDED -> excludedGenres = excludedGenres - g
-                            }
-                        }
-                    )
-                }
+                Text(
+                    text = if (expandedCatalog) "[ LESS ▴ ]" else "[ EXPAND ▾ ]",
+                    style = type.microLabel,
+                    color = colors.accentText,
+                    modifier = Modifier
+                        .clickable { expandedCatalog = !expandedCatalog }
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                        .testTag("filter_expand_btn")
+                )
             }
 
-            if (showMoreTags) {
+            if (activeSource == AnimeSource.KITSU && (excludedGenres.isNotEmpty() || excludedTags.isNotEmpty())) {
                 Text(
-                    text = "TAGS CATALOG (+${tags.size} −${excludedTags.size})",
+                    text = "NOTE: EXCLUDE FILTERED ON DEVICE FOR KITSU",
                     style = type.microLabel,
-                    color = colors.inkDim
+                    color = colors.warn
                 )
-                BasicTextField(
-                    value = tagSearch,
-                    onValueChange = { tagSearch = it },
-                    singleLine = true,
-                    textStyle = type.bodyCompact.copy(color = colors.ink),
-                    cursorBrush = SolidColor(colors.accent),
-                    decorationBox = { inner ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(colors.bg, RoundedCornerShape(2.dp))
-                                .border(1.dp, colors.line, RoundedCornerShape(2.dp))
-                                .padding(horizontal = 8.dp, vertical = 7.dp)
-                        ) {
-                            if (tagSearch.isEmpty()) Text("search tags (isekai, cyberpunk, iyashikei)…", style = type.microLabel, color = colors.inkDim)
-                            inner()
-                        }
-                    }
-                )
-                val q = tagSearch.trim().lowercase()
-                val tagItems = remember(filterCatalog, q) {
-                    filterCatalog.filter { !it.category.equals("Genre", true) }
-                        .filter { q.isEmpty() || it.name.lowercase().contains(q) }
-                        .take(40)
+            }
+
+            if (!expandedCatalog) {
+                val quickGenres = remember(availableGenres, effectiveCatalog) {
+                    val primary = effectiveCatalog.filter { it.category == "GENRES" }
+                    if (primary.isNotEmpty()) primary
+                    else availableGenres.map { FilterCatalogItem(it, "GENRES") }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    tagItems.forEach { item ->
-                        val t = item.name
-                        val st = when {
-                            t in tags -> TriFilterState.INCLUDED
-                            t in excludedTags -> TriFilterState.EXCLUDED
-                            else -> TriFilterState.NEUTRAL
-                        }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    quickGenres.take(18).forEach { item ->
                         TuiChip(
-                            label = t,
-                            triState = st,
-                            onClick = {
-                                when (st) {
-                                    TriFilterState.NEUTRAL -> tags = tags + t
-                                    TriFilterState.INCLUDED -> {
-                                        tags = tags - t
-                                        excludedTags = excludedTags + t
-                                    }
-                                    TriFilterState.EXCLUDED -> excludedTags = excludedTags - t
-                                }
-                            }
+                            label = item.name,
+                            triState = triStateFor(item),
+                            onClick = { toggleCatalogItem(item) }
                         )
                     }
                 }
-            }
+            } else {
+                // Expanded grouped searchable catalog
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.bg, RoundedCornerShape(2.dp))
+                        .border(1.dp, colors.line, RoundedCornerShape(2.dp))
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "CATALOG // +$totalIncluded −$totalExcluded",
+                            style = type.microLabel,
+                            color = colors.ink
+                        )
+                        Text(
+                            text = "[ CLEAR GENRES ]",
+                            style = type.microLabel,
+                            color = colors.err,
+                            modifier = Modifier.clickable {
+                                genres = emptyList()
+                                excludedGenres = emptyList()
+                                tags = emptyList()
+                                excludedTags = emptyList()
+                            }
+                        )
+                    }
 
-            // 18+ TOGGLE
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.bg, RoundedCornerShape(2.dp))
-                    .border(1.dp, colors.line, RoundedCornerShape(2.dp))
-                    .clickable {
-                        if (!globalShowAdult) {
-                            onRequestEnableAdult()
-                        } else {
-                            onDisableAdult()
+                    BasicTextField(
+                        value = tagSearch,
+                        onValueChange = { tagSearch = it },
+                        singleLine = true,
+                        textStyle = type.bodyCompact.copy(color = colors.ink),
+                        cursorBrush = SolidColor(colors.accent),
+                        decorationBox = { inner ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(colors.surface, RoundedCornerShape(2.dp))
+                                    .border(1.dp, colors.line, RoundedCornerShape(2.dp))
+                                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(text = "> ", style = type.microLabel, color = colors.accentText)
+                                if (tagSearch.isEmpty()) {
+                                    Text("find genre or tag_", style = type.microLabel, color = colors.inkDim)
+                                }
+                                inner()
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("filter_catalog_search")
+                    )
+
+                    val q = tagSearch.trim().lowercase()
+                    val grouped = remember(effectiveCatalog, q, globalShowAdult) {
+                        val filtered = effectiveCatalog.filter { item ->
+                            (globalShowAdult || (!item.isAdult && item.category != "MATURE (18+)" && !StaticFilterCatalog.isExplicitName(item.name))) &&
+                                (q.isEmpty() || item.name.lowercase().contains(q))
+                        }
+                        StaticFilterCatalog.GROUP_ORDER.mapNotNull { groupName ->
+                            if (groupName == "MATURE (18+)" && !globalShowAdult) return@mapNotNull null
+                            val itemsInGroup = filtered.filter { it.category == groupName }
+                            if (itemsInGroup.isEmpty()) null else groupName to itemsInGroup
                         }
                     }
-                    .padding(horizontal = 10.dp, vertical = 9.dp),
+
+                    if (grouped.isEmpty()) {
+                        Text(
+                            text = "NO GENRE/TAG MATCHES \"$tagSearch\"",
+                            style = type.microLabel,
+                            color = colors.inkDim
+                        )
+                    } else {
+                        grouped.forEach { (groupName, groupItems) ->
+                            val isMature = groupName == "MATURE (18+)"
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "$groupName (${groupItems.size})",
+                                    style = type.microLabel,
+                                    color = if (isMature) colors.err else colors.accentText
+                                )
+                                if (isMature) {
+                                    Text(
+                                        text = "18+",
+                                        style = type.microLabel,
+                                        color = colors.bg,
+                                        modifier = Modifier
+                                            .background(colors.err, RoundedCornerShape(1.dp))
+                                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                groupItems.forEach { item ->
+                                    TuiChip(
+                                        label = item.name,
+                                        triState = triStateFor(item),
+                                        onClick = { toggleCatalogItem(item) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 18+ STATUS SHORTCUT + TUI TOGGLE ROW
+            Row(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(text = "INCLUDE 18+ ADULT TITLES", style = type.microLabel, color = colors.ink)
                 Text(
-                    text = if (globalShowAdult) "[ ON ]" else "[ OFF ]",
+                    text = "ADULT CONTENT: ${if (globalShowAdult) "ON" else "OFF"}",
                     style = type.microLabel,
-                    color = if (globalShowAdult) colors.accentText else colors.inkDim
+                    color = if (globalShowAdult) colors.err else colors.inkDim
+                )
+                Text(
+                    text = "[ CHANGE ]",
+                    style = type.microLabel,
+                    color = colors.accentText,
+                    modifier = Modifier.clickable {
+                        if (!globalShowAdult) onRequestEnableAdult() else onDisableAdult()
+                    }
                 )
             }
+
+            TuiToggleRow(
+                label = "SHOW ADULT CONTENT (18+)",
+                hint = "UNLOCKS MATURE (18+) & EXPLICIT TAGS",
+                checked = globalShowAdult,
+                onCheckedChange = { wantEnable ->
+                    if (wantEnable) onRequestEnableAdult() else onDisableAdult()
+                },
+                testTag = "filter_adult_toggle"
+            )
         }
 
         TuiDottedDivider()

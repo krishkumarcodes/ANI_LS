@@ -9,8 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -149,6 +152,7 @@ fun QuickAddStatusSheet(
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SourceSwitcherSheet(
     currentSource: AnimeSource,
@@ -173,20 +177,33 @@ fun SourceSwitcherSheet(
         }
     }
 
+    val configs = com.example.data.api.ProviderRegistry.getPrimaryProviders()
+
     TuiBottomSheet(title = "SELECT PRIMARY DATA SOURCE", onDismiss = onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            AnimeSource.entries.forEach { src ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 430.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                configs.forEach { cfg ->
+                val src = cfg.source ?: return@forEach
                 val active = src == currentSource
                 val info = serverHealth[src] ?: SourceHealthInfo(src, SourceStatus.CHECKING)
-                val statusTag = when (info.status) {
-                    SourceStatus.CHECKING -> "[...]"
-                    SourceStatus.OK -> "[OK]"
-                    SourceStatus.SLOW -> "[SLOW]"
-                    SourceStatus.DEGRADED -> "[DEGRADED]"
-                    SourceStatus.DOWN -> "[DOWN]"
+                val statusTag = when {
+                    !cfg.enabled -> "[OFF]"
+                    info.status == SourceStatus.CHECKING -> "[...]"
+                    info.status == SourceStatus.OK -> "[OK]"
+                    info.status == SourceStatus.SLOW -> "[SLOW]"
+                    info.status == SourceStatus.DEGRADED -> "[DEGRADED]"
+                    info.status == SourceStatus.DOWN -> "[DOWN]"
+                    else -> "[...]"
                 }
                 val statusColor = when {
                     active -> colors.selSub
+                    !cfg.enabled -> colors.inkDim
                     info.status == SourceStatus.OK -> colors.ok
                     info.status == SourceStatus.SLOW || info.status == SourceStatus.DEGRADED -> colors.warn
                     info.status == SourceStatus.DOWN -> colors.err
@@ -198,15 +215,24 @@ fun SourceSwitcherSheet(
                     AnimeSource.ANILIST -> "GraphQL API • Rich metadata, airing schedules, colors"
                     AnimeSource.JIKAN -> "MyAnimeList v4 REST • MAL ranks, episodes, pictures"
                     AnimeSource.KITSU -> "JSON:API • Fast edge catalog & streaming links"
+                    AnimeSource.SHIKIMORI -> "Shikimori REST • MAL-linked IDs, calendar, roles, genres"
                 }
 
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(if (active) colors.selBg else colors.bg, RoundedCornerShape(2.dp))
-                        .border(1.dp, if (active) colors.selBg else colors.line, RoundedCornerShape(2.dp))
+                        .border(
+                            1.dp,
+                            if (active) colors.selBg else colors.line.copy(alpha = if (cfg.enabled) 1f else 0.45f),
+                            RoundedCornerShape(2.dp)
+                        )
                         .clickable {
-                            if (!active && (info.status == SourceStatus.DEGRADED || info.status == SourceStatus.DOWN)) {
+                            if (!cfg.enabled) {
+                                // Selecting re-enables automatically via AppViewModel.setPrimarySource
+                                onSelectSource(src)
+                                onDismiss()
+                            } else if (!active && (info.status == SourceStatus.DEGRADED || info.status == SourceStatus.DOWN)) {
                                 pendingDegradedConfirm = src
                             } else {
                                 onSelectSource(src)
@@ -224,7 +250,7 @@ fun SourceSwitcherSheet(
                         Text(
                             text = "[${src.shortCode}] ${src.displayName}",
                             style = type.h2,
-                            color = if (active) colors.selFg else colors.ink
+                            color = if (active) colors.selFg else if (cfg.enabled) colors.ink else colors.inkDim
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
@@ -247,6 +273,26 @@ fun SourceSwitcherSheet(
                         style = type.microLabel,
                         color = if (active) colors.selSub else colors.inkDim
                     )
+
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        cfg.capabilities.forEach { cap ->
+                            Text(
+                                text = cap.badge,
+                                style = type.microLabel,
+                                color = if (active) colors.selFg else colors.inkDim,
+                                modifier = Modifier
+                                    .border(
+                                        1.dp,
+                                        if (active) colors.selSub.copy(alpha = 0.5f) else colors.line,
+                                        RoundedCornerShape(1.dp)
+                                    )
+                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -273,6 +319,9 @@ fun SourceSwitcherSheet(
                     )
                 }
             }
+            }
+
+            TuiDottedDivider()
 
             pendingDegradedConfirm?.let { warnSrc ->
                 Column(
@@ -289,7 +338,7 @@ fun SourceSwitcherSheet(
                         color = colors.warn
                     )
                     Text(
-                        text = "Requests may fail or automatically roll over via the fallback chain to a healthy source.",
+                        text = "Requests will still attempt directly and roll over via the fallback chain if needed.",
                         style = type.bodyCompact,
                         color = colors.ink
                     )

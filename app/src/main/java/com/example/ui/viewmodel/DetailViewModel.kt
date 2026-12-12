@@ -85,7 +85,8 @@ class DetailViewModel(application: Application) : AndroidViewModel(application) 
                     crossScores = CrossSourceScores(
                         anilistScore = if (anime.source == AnimeSource.ANILIST) anime.score else null,
                         malScore = if (anime.source == AnimeSource.JIKAN) anime.score else null,
-                        kitsuScore = if (anime.source == AnimeSource.KITSU) anime.score else null
+                        kitsuScore = if (anime.source == AnimeSource.KITSU) anime.score else null,
+                        shikimoriScore = if (anime.source == AnimeSource.SHIKIMORI) anime.score else null
                     ),
                     loadedSections = alreadyPopulated
                 )
@@ -168,8 +169,10 @@ class DetailViewModel(application: Application) : AndroidViewModel(application) 
             )
             try {
                 val updated = animeRepo.loadDetailSection(anime, section)
+                val latest = _uiState.value.anime ?: updated
+                val merged = mergeSectionFields(latest, updated, section)
                 _uiState.value = _uiState.value.copy(
-                    anime = updated,
+                    anime = merged,
                     loadingSections = _uiState.value.loadingSections - section,
                     loadedSections = _uiState.value.loadedSections + section
                 )
@@ -181,6 +184,34 @@ class DetailViewModel(application: Application) : AndroidViewModel(application) 
                     sectionErrors = _uiState.value.sectionErrors + (section to (e.message ?: "LOAD FAILED"))
                 )
             }
+        }
+    }
+
+    internal fun mergeSectionFields(base: Anime, incoming: Anime, section: DetailSection): Anime {
+        if (base.uid != incoming.uid) return base
+        return when (section) {
+            DetailSection.CHARACTERS -> base.copy(
+                characters = incoming.characters.ifEmpty { base.characters },
+                staff = incoming.staff.ifEmpty { base.staff }
+            )
+            DetailSection.RELATIONS_RECS -> base.copy(
+                relations = incoming.relations.ifEmpty { base.relations },
+                recommendations = incoming.recommendations.ifEmpty { base.recommendations }
+            )
+            DetailSection.EPISODES -> base.copy(
+                episodeList = incoming.episodeList.ifEmpty { base.episodeList }
+            )
+            DetailSection.PICTURES -> base.copy(
+                pictures = incoming.pictures.ifEmpty { base.pictures }
+            )
+            DetailSection.STATS -> base.copy(
+                scoreDistribution = incoming.scoreDistribution.ifEmpty { base.scoreDistribution },
+                statusDistribution = incoming.statusDistribution.ifEmpty { base.statusDistribution },
+                rankings = incoming.rankings.ifEmpty { base.rankings }
+            )
+            DetailSection.THEMES -> base.copy(
+                themes = incoming.themes ?: base.themes
+            )
         }
     }
 

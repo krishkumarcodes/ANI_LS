@@ -24,10 +24,13 @@ import com.example.data.model.LibraryStatus
 import com.example.data.model.NameFontOption
 import com.example.data.model.NetworkStatusState
 import com.example.data.model.PosterFxMode
+import com.example.data.model.SelfTestCheckResult
+import com.example.data.model.SelfTestReport
 import com.example.data.model.SourceHealthInfo
 import com.example.data.model.SourceStatus
 import com.example.data.model.TitleLanguage
 import com.example.data.model.ViewMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -46,11 +49,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 data class BootState(
     val visible: Boolean = true,
     val progressSegments: Int = 2,
-    val sourceStatus: Map<AnimeSource, SourceHealthInfo> = mapOf(
-        AnimeSource.ANILIST to SourceHealthInfo(AnimeSource.ANILIST, SourceStatus.CHECKING),
-        AnimeSource.JIKAN to SourceHealthInfo(AnimeSource.JIKAN, SourceStatus.CHECKING),
-        AnimeSource.KITSU to SourceHealthInfo(AnimeSource.KITSU, SourceStatus.CHECKING)
-    ),
+    val sourceStatus: Map<AnimeSource, SourceHealthInfo> = AnimeSource.entries.associateWith {
+        SourceHealthInfo(it, SourceStatus.CHECKING)
+    },
     val ready: Boolean = false
 )
 
@@ -135,11 +136,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _helpOutput = MutableStateFlow<List<String>?>(null)
     val helpOutput: StateFlow<List<String>?> = _helpOutput.asStateFlow()
 
+    private val _selfTestRunning = MutableStateFlow(false)
+    val selfTestRunning: StateFlow<Boolean> = _selfTestRunning.asStateFlow()
+
+    private val _selfTestReport = MutableStateFlow<SelfTestReport?>(null)
+    val selfTestReport: StateFlow<SelfTestReport?> = _selfTestReport.asStateFlow()
+
+    private val _singleProviderTesting = MutableStateFlow<AnimeSource?>(null)
+    val singleProviderTesting: StateFlow<AnimeSource?> = _singleProviderTesting.asStateFlow()
+
+    private val _recovering = MutableStateFlow(false)
+    val recovering: StateFlow<Boolean> = _recovering.asStateFlow()
+
     private val _navEvents = MutableSharedFlow<AppNavigationEvent>(extraBufferCapacity = 8)
     val navEvents = _navEvents.asSharedFlow()
 
     init {
         viewModelScope.launch { settingsRepo.migrateAdultPreferenceIfNeeded() }
+        viewModelScope.launch {
+            settings.collect { s ->
+                animeRepo.updateSettingsSnapshot(s)
+            }
+        }
         runBootSequence()
         refreshImageCacheStats()
     }
@@ -148,14 +166,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _bootState.value = BootState(visible = true, progressSegments = 5)
             val pingJob = launch {
-                if (NetworkMonitor.status.value.isOnline) {
-                    animeRepo.pingAllSources { partial ->
+                try {
+                    animeRepo.pingAllSources(onlyEnabled = true) { partial ->
                         val answered = partial.values.count { it.status != SourceStatus.CHECKING }
                         _bootState.value = _bootState.value.copy(
-                            progressSegments = (6 + answered * 4).coerceAtMost(18),
+                            progressSegments = (6 + answered * 3).coerceAtMost(18),
                             sourceStatus = partial
                         )
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    // Advisory probe only; boot proceeds cleanly regardless
                 }
             }
             withTimeoutOrNull(950L) { pingJob.join() }
@@ -175,15 +197,74 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun repingSources() {
         viewModelScope.launch {
-            if (!NetworkMonitor.status.value.isOnline) {
-                showToast("ERR NET // OFFLINE")
-                return@launch
+            NetworkMonitor.reprobe(app)
+            val statusMap = try {
+                animeRepo.pingAllSources(onlyEnabled = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                emptyMap()
             }
-            val statusMap = animeRepo.pingAllSources()
             val upList = statusMap.entries
                 .filter { it.value.status == SourceStatus.OK || it.value.status == SourceStatus.SLOW }
                 .joinToString(",") { it.key.shortCode }
             showToast(if (upList.isNotBlank()) "ONLINE: $upList" else "ERR // ALL SERVERS UNREACHABLE")
+        }
+    }
+
+    fun runSelfTest() {
+        if (_selfTestRunning.value) return
+        viewModelScope.launch {
+            _selfTestRunning.value = true
+            val runningChecks = mutableListOf<SelfTestCheckResult>()
+            _selfTestReport.value = SelfTestReport(System.currentTimeMillis(), emptyList())
+            try {
+                val report = animeRepo.runSelfTest { check ->
+                    runningChecks.add(check)
+                    _selfTestReport.value = SelfTestReport(System.currentTimeMillis(), runningChecks.toList())
+                }
+                _selfTestReport.value = report
+                val passCount = report.checks.count { it.passed }
+                showToast("SELF-TEST DONE: $passCount/${report.checks.size} PASSED")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showToast("SELF-TEST ERROR: ${e.message?.take(40) ?: "FAILED"}")
+            } finally {
+                _selfTestRunning.value = false
+            }
+        }
+    }
+
+    fun testProvider(source: AnimeSource) {
+        if (_singleProviderTesting.value != null) return
+        viewModelScope.launch {
+            _singleProviderTesting.value = source
+            try {
+                val res = animeRepo.testSingleProvider(source)
+                if (res.passed) {
+                    showToast("${source.shortCode} OK (${res.durationMs}ms · ${res.itemsCount} ITEMS)")
+                } else {
+                    showToast("${source.shortCode} FAIL: ${res.errorNote?.take(36) ?: "ERR"}")
+                }
+            } finally {
+                _singleProviderTesting.value = null
+            }
+        }
+    }
+
+    fun recoverConnectionAndCaches() {
+        if (_recovering.value) return
+        viewModelScope.launch {
+            _recovering.value = true
+            try {
+                animeRepo.recoverAll()
+                withContext(Dispatchers.IO) { app.clearImageCache() }
+                _imageCacheBytes.value = 0L
+                showToast("RECOVERED // BREAKERS & CACHES RESET")
+            } finally {
+                _recovering.value = false
+            }
         }
     }
 
@@ -360,13 +441,60 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setNameFont(font: NameFontOption) = viewModelScope.launch { settingsRepo.updateNameFont(font) }
     fun setFontSize(scale: FontSizeScale) = viewModelScope.launch { settingsRepo.updateFontSize(scale) }
     fun setTitleLang(lang: TitleLanguage) = viewModelScope.launch { settingsRepo.updateTitleLang(lang) }
+
     fun setPrimarySource(source: AnimeSource) = viewModelScope.launch {
         animeRepo.resetSourceHealth(source)
+        val cur = settings.value
+        if (!cur.isProviderEnabled(source)) {
+            settingsRepo.updateEnabledProviders(cur.enabledProviders + (source to true))
+        }
         settingsRepo.updatePrimarySource(source)
         showToast("SRC → ${source.displayName}")
     }
+
+    fun switchToNextSource() {
+        val cur = settings.value
+        val candidates = cur.orderedEnabledSources(cur.primarySource)
+        val next = candidates.firstOrNull { it != cur.primarySource } ?: candidates.first()
+        setPrimarySource(next)
+    }
+
     fun setFallbackChain(enabled: Boolean) = viewModelScope.launch { settingsRepo.updateFallbackChain(enabled) }
     fun setShowAdult(enabled: Boolean) = viewModelScope.launch { settingsRepo.updateShowAdult(enabled) }
+    fun setBlurExplicitPosters(enabled: Boolean) = viewModelScope.launch { settingsRepo.updateBlurExplicitPosters(enabled) }
+
+    fun setProviderEnabled(source: AnimeSource, enabled: Boolean) = viewModelScope.launch {
+        val cur = settings.value
+        val nextMap = cur.enabledProviders.toMutableMap().apply { put(source, enabled) }
+        if (nextMap.values.none { it }) {
+            showToast("AT LEAST 1 PROVIDER MUST STAY ENABLED")
+            return@launch
+        }
+        settingsRepo.updateEnabledProviders(nextMap)
+        if (!enabled && cur.primarySource == source) {
+            val replacement = cur.providerOrder.firstOrNull { nextMap[it] == true } ?: AnimeSource.ANILIST
+            settingsRepo.updatePrimarySource(replacement)
+            showToast("${source.shortCode} DISABLED // SRC → ${replacement.shortCode}")
+        }
+    }
+
+    fun moveProviderOrder(source: AnimeSource, delta: Int) = viewModelScope.launch {
+        val list = settings.value.providerOrder.toMutableList()
+        val idx = list.indexOf(source)
+        if (idx == -1) return@launch
+        val targetIdx = (idx + delta).coerceIn(0, list.lastIndex)
+        if (targetIdx == idx) return@launch
+        list.removeAt(idx)
+        list.add(targetIdx, source)
+        settingsRepo.updateProviderOrder(list)
+    }
+
+    fun setCustomBaseUrl(source: AnimeSource, url: String) = viewModelScope.launch {
+        settingsRepo.updateCustomBaseUrl(source, url)
+        animeRepo.clearCache()
+        showToast(if (url.isBlank()) "${source.shortCode} BASE URL RESET" else "${source.shortCode} BASE URL SAVED")
+    }
+
     fun setPosterFx(mode: PosterFxMode) = viewModelScope.launch { settingsRepo.updatePosterFx(mode) }
     fun setGrain(enabled: Boolean) = viewModelScope.launch { settingsRepo.updateGrain(enabled) }
     fun setScanlines(enabled: Boolean) = viewModelScope.launch { settingsRepo.updateScanlines(enabled) }
@@ -459,6 +587,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     "anilist", "al" -> AnimeSource.ANILIST
                     "jikan", "mal" -> AnimeSource.JIKAN
                     "kitsu", "kt" -> AnimeSource.KITSU
+                    "shikimori", "sh" -> AnimeSource.SHIKIMORI
                     else -> null
                 }
                 if (target != null) {
@@ -466,7 +595,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     appendTerminalLine("OK // SRC → ${target.displayName}")
                     _cmdBarOpen.value = false
                 } else {
-                    appendTerminalLine("ERR: UNKNOWN SOURCE '$arg' (al | mal | kt)")
+                    appendTerminalLine("ERR: UNKNOWN SOURCE '$arg' (al | mal | kt | sh)")
                 }
             }
             "theme" -> {
@@ -540,6 +669,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
+            "recover" -> {
+                appendTerminalLine("OK // RECOVERING SOURCES & CACHES...")
+                recoverConnectionAndCaches()
+                _cmdBarOpen.value = false
+            }
             "export" -> {
                 appendTerminalLine("OK // EXPORT LIBRARY")
                 _cmdBarOpen.value = false
@@ -557,12 +691,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 appendTerminalLine(
                     "ANI_LS // COMMANDS:",
                     "  search <text>       :: Search catalog",
-                    "  src al|mal|kt       :: Switch API source",
+                    "  src al|mal|kt|sh    :: Switch API source",
                     "  theme <name>        :: paper|ink|blueprint|phosphor|amber|slate|sakura|concrete|system",
                     "  font <name>         :: geist|jetbrains|fragment|ibm|space|martian|silkscreen",
                     "  name <text>         :: Set operator name",
                     "  list <status>       :: watching|completed|hold|dropped|plan",
-                    "  random|export|import|clear"
+                    "  random|recover|export|import|clear"
                 )
             }
             else -> {

@@ -35,7 +35,7 @@ data class ProviderFailureStats(
 )
 
 object HttpDebugLog {
-    private const val MAX_ENTRIES = 100
+    private const val MAX_ENTRIES = 120
     private val seq = AtomicLong(0L)
 
     private val _entries = MutableStateFlow<List<HttpLogEntry>>(emptyList())
@@ -103,14 +103,16 @@ object HttpDebugLog {
 
     fun recordImageBytes(bytes: Int) {
         if (bytes > 0) {
-            _sessionBytesUsed.value += bytes
+            synchronized(this) {
+                _sessionBytesUsed.value += bytes
+            }
         }
     }
 
     fun recordError(message: String) {
         synchronized(this) {
-            val clean = message.take(140)
-            _errors.value = (listOf(clean) + _errors.value).take(40)
+            val clean = message.take(160)
+            _errors.value = (listOf(clean) + _errors.value).take(50)
         }
     }
 

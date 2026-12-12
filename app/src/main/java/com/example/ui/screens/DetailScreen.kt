@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -207,7 +208,12 @@ fun DetailScreen(
                                 contentDescription = "Share anime",
                                 onClick = {
                                     val title = a.title.preferred(settings.titleLanguage)
-                                    val url = a.externalLinks.firstOrNull()?.url ?: "https://anilist.co/anime/${a.id}"
+                                    val url = a.externalLinks.firstOrNull()?.url ?: when (a.source) {
+                                        AnimeSource.ANILIST -> "https://anilist.co/anime/${a.id}"
+                                        AnimeSource.JIKAN -> "https://myanimelist.net/anime/${a.id}"
+                                        AnimeSource.KITSU -> "https://kitsu.app/anime/${a.id}"
+                                        AnimeSource.SHIKIMORI -> "https://shikimori.one/animes/${a.id}"
+                                    }
                                     val intent = Intent(Intent.ACTION_SEND).apply {
                                         this.type = "text/plain"
                                         putExtra(Intent.EXTRA_TEXT, "$title // $url")
@@ -224,7 +230,9 @@ fun DetailScreen(
                 item {
                     TuiErrorBanner(
                         message = state.error!!,
-                        onRetry = { detailViewModel.load(source, animeId, forceRefresh = true) }
+                        onRetry = { detailViewModel.load(source, animeId, forceRefresh = true) },
+                        onSwitchSource = if (state.anime != null) { { sourceSheetOpen = true } } else null,
+                        switchSourceLabel = "SWITCH SOURCE"
                     )
                 }
             }
@@ -264,12 +272,23 @@ fun DetailScreen(
                                             .build(),
                                         contentDescription = "$mainTitle banner",
                                         contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .then(
+                                                if (anime.resolvedIsAdult && settings.blurExplicitPosters) Modifier.blur(18.dp)
+                                                else Modifier
+                                            )
                                     )
+                                    val bannerBlurred = anime.resolvedIsAdult && settings.blurExplicitPosters
+                                    val bannerOverlayAlpha = when {
+                                        bannerBlurred && android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S -> 0.94f
+                                        bannerBlurred -> 0.55f
+                                        else -> 0.42f
+                                    }
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .background(colors.bg.copy(alpha = 0.42f))
+                                            .background(colors.bg.copy(alpha = bannerOverlayAlpha))
                                     )
                                 }
                             } else {
@@ -303,6 +322,7 @@ fun DetailScreen(
                                     targetWidthDp = 106,
                                     allowExtraLarge = false,
                                     isPinnedOffline = entry != null,
+                                    isAdult = anime.resolvedIsAdult,
                                     title = mainTitle,
                                     coverColorHex = anime.poster.color,
                                     modifier = Modifier
@@ -328,20 +348,35 @@ fun DetailScreen(
                                 verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 val isAiring = anime.status.equals("AIRING", true)
-                                Box(
-                                    modifier = Modifier
-                                        .background(
-                                            if (isAiring) colors.accent else colors.surface2,
-                                            RoundedCornerShape(1.dp)
-                                        )
-                                        .border(1.dp, colors.line, RoundedCornerShape(1.dp))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = if (isAiring) "● AIRING" else TuiFormatters.formatStatus(anime.status),
-                                        style = type.microLabel,
-                                        color = if (isAiring) colors.onAccent else colors.ink
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .background(
+                                                if (isAiring) colors.accent else colors.surface2,
+                                                RoundedCornerShape(1.dp)
+                                            )
+                                            .border(1.dp, colors.line, RoundedCornerShape(1.dp))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isAiring) "● AIRING" else TuiFormatters.formatStatus(anime.status),
+                                            style = type.microLabel,
+                                            color = if (isAiring) colors.onAccent else colors.ink
+                                        )
+                                    }
+                                    if (anime.resolvedIsAdult) {
+                                        Text(
+                                            text = "18+",
+                                            style = type.microLabel,
+                                            color = colors.bg,
+                                            modifier = Modifier
+                                                .background(colors.err, RoundedCornerShape(1.dp))
+                                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                                        )
+                                    }
                                 }
 
                                 Text(
@@ -438,7 +473,7 @@ fun DetailScreen(
                             val cs = state.crossScores
                             if (!cs.requested && !cs.loading) {
                                 TuiBtn(
-                                    label = "COMPARE SOURCES (AL / MAL / KT)",
+                                    label = "COMPARE SOURCES (AL / MAL / KT / SH)",
                                     onClick = { detailViewModel.loadCrossSourceScores() },
                                     variant = TuiBtnVariant.OUTLINE,
                                     modifier = Modifier.fillMaxWidth()
@@ -448,6 +483,7 @@ fun DetailScreen(
                                     CrossScoreRow("AL ", cs.anilistScore, cs.loading)
                                     CrossScoreRow("MAL", cs.malScore, cs.loading)
                                     CrossScoreRow("KT ", cs.kitsuScore, cs.loading)
+                                    CrossScoreRow("SH ", cs.shikimoriScore, cs.loading)
                                 }
                             }
                         }
@@ -782,7 +818,12 @@ fun DetailScreen(
                     label = "⇪",
                     onClick = {
                         val title = anime.title.preferred(settings.titleLanguage)
-                        val url = anime.externalLinks.firstOrNull()?.url ?: "https://anilist.co/anime/${anime.id}"
+                        val url = anime.externalLinks.firstOrNull()?.url ?: when (anime.source) {
+                            AnimeSource.ANILIST -> "https://anilist.co/anime/${anime.id}"
+                            AnimeSource.JIKAN -> "https://myanimelist.net/anime/${anime.id}"
+                            AnimeSource.KITSU -> "https://kitsu.app/anime/${anime.id}"
+                            AnimeSource.SHIKIMORI -> "https://shikimori.one/animes/${anime.id}"
+                        }
                         val intent = Intent(Intent.ACTION_SEND).apply {
                             this.type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, "$title // $url")
@@ -807,14 +848,15 @@ fun DetailScreen(
                     style = type.microLabel,
                     color = colors.inkDim
                 )
-                AnimeSource.entries.forEach { targetSrc ->
+                settings.providerOrder.distinct().forEach { targetSrc ->
                     val active = currentAnime.source == targetSrc
+                    val enabledInSettings = settings.isProviderEnabled(targetSrc)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(if (active) colors.selBg else colors.bg, RoundedCornerShape(2.dp))
                             .border(1.dp, if (active) colors.selBg else colors.line, RoundedCornerShape(2.dp))
-                            .clickable(enabled = !active) {
+                            .clickable(enabled = !active && enabledInSettings) {
                                 sourceSheetOpen = false
                                 detailViewModel.switchDetailSource(
                                     targetSource = targetSrc,
@@ -829,12 +871,24 @@ fun DetailScreen(
                         Text(
                             text = "[${targetSrc.shortCode}] ${targetSrc.displayName}",
                             style = type.bodyCompact,
-                            color = if (active) colors.selFg else colors.ink
+                            color = when {
+                                active -> colors.selFg
+                                !enabledInSettings -> colors.inkDim
+                                else -> colors.ink
+                            }
                         )
                         Text(
-                            text = if (active) "CURRENT" else "OPEN →",
+                            text = when {
+                                active -> "CURRENT"
+                                !enabledInSettings -> "DISABLED"
+                                else -> "OPEN →"
+                            },
                             style = type.microLabel,
-                            color = if (active) colors.selSub else colors.accentText
+                            color = when {
+                                active -> colors.selSub
+                                !enabledInSettings -> colors.inkDim
+                                else -> colors.accentText
+                            }
                         )
                     }
                 }
@@ -879,6 +933,7 @@ fun DetailScreen(
                         targetWidthDp = 380,
                         allowExtraLarge = true,
                         isPinnedOffline = true,
+                        isAdult = a.resolvedIsAdult,
                         title = a.title.preferred(settings.titleLanguage),
                         contentScale = ContentScale.Fit,
                         modifier = Modifier

@@ -51,6 +51,7 @@ class SettingsRepository(
         val FALLBACK_CHAIN = booleanPreferencesKey("fallback_chain")
         val SHOW_ADULT = booleanPreferencesKey("show_adult")
         val ADULT_EXPLICIT_SET = booleanPreferencesKey("adult_explicit_set")
+        val BLUR_EXPLICIT_POSTERS = booleanPreferencesKey("blur_explicit_posters")
         val POSTER_FX = stringPreferencesKey("poster_fx")
         val GRAIN = booleanPreferencesKey("grain_enabled")
         val SCANLINES = booleanPreferencesKey("scanlines_enabled")
@@ -66,6 +67,9 @@ class SettingsRepository(
         val AVATAR_SEED = intPreferencesKey("avatar_seed")
         val GREETING_ENABLED = booleanPreferencesKey("greeting_enabled")
         val PROFILE_ONBOARDED = booleanPreferencesKey("profile_onboarded")
+        val ENABLED_PROVIDERS = stringPreferencesKey("enabled_providers_json")
+        val PROVIDER_ORDER = stringPreferencesKey("provider_order_json")
+        val CUSTOM_BASE_URLS = stringPreferencesKey("custom_base_urls_json")
         val HOME_SECTIONS = stringPreferencesKey("home_sections_json")
         val LAST_FILTER = stringPreferencesKey("last_find_filter_json")
         val FILTER_PRESETS = stringPreferencesKey("filter_presets_json")
@@ -80,6 +84,17 @@ class SettingsRepository(
             // Migration rule: existing installs where SHOW_ADULT was never explicitly chosen by user migrate to OFF
             val explicitAdult = prefs[Keys.ADULT_EXPLICIT_SET] ?: false
             val resolvedAdult = if (explicitAdult) (prefs[Keys.SHOW_ADULT] ?: false) else false
+
+            val enabledMap = decodeEnabledProviders(prefs[Keys.ENABLED_PROVIDERS])
+            val orderList = decodeProviderOrder(prefs[Keys.PROVIDER_ORDER])
+            val customUrls = decodeCustomBaseUrls(prefs[Keys.CUSTOM_BASE_URLS])
+
+            val rawPrimary = prefs[Keys.PRIMARY_SOURCE]?.let { name ->
+                AnimeSource.entries.firstOrNull { it.name == name }
+            } ?: AnimeSource.ANILIST
+            val safePrimary = if (enabledMap[rawPrimary] == false) {
+                orderList.firstOrNull { enabledMap[it] != false } ?: AnimeSource.ANILIST
+            } else rawPrimary
 
             AppSettings(
                 themeMode = prefs[Keys.THEME]?.let { name ->
@@ -97,12 +112,11 @@ class SettingsRepository(
                 titleLanguage = prefs[Keys.TITLE_LANG]?.let { name ->
                     TitleLanguage.entries.firstOrNull { it.name == name }
                 } ?: TitleLanguage.ROMAJI,
-                primarySource = prefs[Keys.PRIMARY_SOURCE]?.let { name ->
-                    AnimeSource.entries.firstOrNull { it.name == name }
-                } ?: AnimeSource.ANILIST,
+                primarySource = safePrimary,
                 fallbackChain = prefs[Keys.FALLBACK_CHAIN] ?: true,
                 showAdult = resolvedAdult,
                 adultExplicitlySet = explicitAdult,
+                blurExplicitPosters = prefs[Keys.BLUR_EXPLICIT_POSTERS] ?: true,
                 posterFx = prefs[Keys.POSTER_FX]?.let { name ->
                     PosterFxMode.entries.firstOrNull { it.name == name }
                 } ?: PosterFxMode.COLOR,
@@ -126,6 +140,9 @@ class SettingsRepository(
                 avatarSeed = prefs[Keys.AVATAR_SEED] ?: 0,
                 greetingEnabled = prefs[Keys.GREETING_ENABLED] ?: true,
                 profileOnboarded = prefs[Keys.PROFILE_ONBOARDED] ?: false,
+                enabledProviders = enabledMap,
+                providerOrder = orderList,
+                customBaseUrls = customUrls,
                 homeSections = decodeHomeSections(prefs[Keys.HOME_SECTIONS])
             )
         }
@@ -186,6 +203,46 @@ class SettingsRepository(
             store.edit {
                 it[Keys.SHOW_ADULT] = enabled
                 it[Keys.ADULT_EXPLICIT_SET] = true
+            }
+        }
+    }
+
+    suspend fun updateBlurExplicitPosters(enabled: Boolean) {
+        runCatching { store.edit { it[Keys.BLUR_EXPLICIT_POSTERS] = enabled } }
+    }
+
+    suspend fun updateEnabledProviders(map: Map<AnimeSource, Boolean>) {
+        // Never allow disabling ALL providers
+        val safeMap = if (map.values.none { it }) {
+            AnimeSource.entries.associateWith { it == AnimeSource.ANILIST }
+        } else {
+            AnimeSource.entries.associateWith { map[it] ?: true }
+        }
+        val json = JSONObject().apply {
+            safeMap.forEach { (k, v) -> put(k.name, v) }
+        }.toString()
+        runCatching { store.edit { it[Keys.ENABLED_PROVIDERS] = json } }
+    }
+
+    suspend fun updateProviderOrder(order: List<AnimeSource>) {
+        val merged = (order.distinct() + AnimeSource.entries.filterNot { it in order })
+        val arr = JSONArray(merged.map { it.name }).toString()
+        runCatching { store.edit { it[Keys.PROVIDER_ORDER] = arr } }
+    }
+
+    suspend fun updateCustomBaseUrl(source: AnimeSource, url: String) {
+        val clean = url.trim().trimEnd('/')
+        runCatching {
+            store.edit { prefs ->
+                val cur = decodeCustomBaseUrls(prefs[Keys.CUSTOM_BASE_URLS]).toMutableMap()
+                if (clean.isBlank()) {
+                    cur.remove(source)
+                } else {
+                    cur[source] = clean
+                }
+                prefs[Keys.CUSTOM_BASE_URLS] = JSONObject().apply {
+                    cur.forEach { (k, v) -> put(k.name, v) }
+                }.toString()
             }
         }
     }
@@ -298,6 +355,45 @@ class SettingsRepository(
 
     suspend fun resetAll() {
         runCatching { store.edit { it.clear() } }
+    }
+
+    private fun decodeEnabledProviders(raw: String?): Map<AnimeSource, Boolean> {
+        val defaults = AnimeSource.entries.associateWith { true }
+        if (raw.isNullOrBlank()) return defaults
+        return runCatching {
+            val obj = JSONObject(raw)
+            val parsed = AnimeSource.entries.associateWith { src ->
+                if (obj.has(src.name)) obj.optBoolean(src.name, true) else true
+            }
+            if (parsed.values.none { it }) defaults else parsed
+        }.getOrElse { defaults }
+    }
+
+    private fun decodeProviderOrder(raw: String?): List<AnimeSource> {
+        val defaults = AppSettings.defaultProviderOrder()
+        if (raw.isNullOrBlank()) return defaults
+        return runCatching {
+            val arr = JSONArray(raw)
+            val list = List(arr.length()) { arr.optString(it) }
+                .mapNotNull { name -> AnimeSource.entries.firstOrNull { it.name == name } }
+                .distinct()
+            if (list.isEmpty()) defaults else (list + defaults.filterNot { it in list })
+        }.getOrElse { defaults }
+    }
+
+    private fun decodeCustomBaseUrls(raw: String?): Map<AnimeSource, String> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            buildMap {
+                AnimeSource.entries.forEach { src ->
+                    val v = obj.optString(src.name).trim().trimEnd('/')
+                    if (v.isNotBlank() && (v.startsWith("http://") || v.startsWith("https://"))) {
+                        put(src, v)
+                    }
+                }
+            }
+        }.getOrElse { emptyMap() }
     }
 
     private fun decodeHomeSections(raw: String?): List<HomeSectionConfig> {

@@ -21,11 +21,11 @@ import java.net.URLEncoder
 import kotlin.random.Random
 
 object KitsuProvider {
-    private const val BASE = "https://kitsu.io/api/edge"
+    private fun baseUrl(): String = ProviderRegistry.baseUrl(AnimeSource.KITSU)
     private val headers = mapOf("Accept" to "application/vnd.api+json")
 
     private const val LIST_SPARSE_FIELDS =
-        "fields[anime]=canonicalTitle,titles,posterImage,averageRating,subtype,status,episodeCount,startDate,ageRating,popularityRank,ratingRank"
+        "fields[anime]=canonicalTitle,titles,posterImage,averageRating,subtype,status,episodeCount,startDate,ageRating,nsfw,popularityRank,ratingRank"
 
     @Volatile
     private var categorySlugMap: Map<String, String> = mapOf(
@@ -44,7 +44,7 @@ object KitsuProvider {
     suspend fun ping(): Boolean {
         return try {
             val raw = NetworkClient.getString(
-                url = "$BASE/anime?page[limit]=1&fields[anime]=slug",
+                url = "${baseUrl()}/anime?page[limit]=1&fields[anime]=slug",
                 headers = headers,
                 maxRetries = 0,
                 fastPing = true,
@@ -64,10 +64,11 @@ object KitsuProvider {
         page: Int = 1,
         limit: Int = 20,
         showAdult: Boolean = false,
-        priority: RequestPriority = RequestPriority.USER
+        priority: RequestPriority = RequestPriority.USER,
+        bypassDedupe: Boolean = false
     ): PageResult<Anime> {
         if (filter.isEmpty && page == 1) {
-            return getTrending(limit, showAdult, priority)
+            return getTrending(limit, showAdult, priority, bypassDedupe)
         }
         val offset = (page - 1) * limit
         val params = mutableListOf(
@@ -113,8 +114,9 @@ object KitsuProvider {
 
         val label = if (combinedText.isNotBlank()) "anime:search:p$page" else "anime:${filter.sort.name.lowercase()}:p$page"
         val raw = NetworkClient.getString(
-            url = "$BASE/anime?${params.joinToString("&")}",
+            url = "${baseUrl()}/anime?${params.joinToString("&")}",
             headers = headers,
+            bypassDedupe = bypassDedupe,
             source = AnimeSource.KITSU,
             endpointLabel = label,
             priority = priority
@@ -124,7 +126,7 @@ object KitsuProvider {
             val minScoreDouble = filter.resolvedMinScoreTenths / 10.0
             val excludeLower = (filter.excludedGenres + filter.excludedTags).map { it.lowercase() }.toSet()
             val filtered = parsed.items.filter { anime ->
-                val adultOk = showAdult || !anime.ageRating.equals("R18", ignoreCase = true)
+                val adultOk = showAdult || !anime.resolvedIsAdult
                 val scoreOk = filter.resolvedMinScoreTenths <= 0 || (anime.score ?: 0.0) >= minScoreDouble
                 val yearOk = if (filter.year == null && (filter.yearFrom != null || filter.yearTo != null)) {
                     val y = anime.year ?: 0
@@ -146,26 +148,26 @@ object KitsuProvider {
     suspend fun getTrending(
         limit: Int = 20,
         showAdult: Boolean = false,
-        priority: RequestPriority = RequestPriority.USER
+        priority: RequestPriority = RequestPriority.USER,
+        bypassDedupe: Boolean = false
     ): PageResult<Anime> {
         val raw = NetworkClient.getString(
-            url = "$BASE/trending/anime?limit=$limit&$LIST_SPARSE_FIELDS",
+            url = "${baseUrl()}/trending/anime?limit=$limit&$LIST_SPARSE_FIELDS",
             headers = headers,
+            bypassDedupe = bypassDedupe,
             source = AnimeSource.KITSU,
             endpointLabel = "trending",
             priority = priority
         )
         return withContext(Dispatchers.Default) {
             val parsed = parseAnimeList(raw, limit)
-            val filtered = if (showAdult) parsed.items else parsed.items.filter {
-                !it.ageRating.equals("R18", ignoreCase = true)
-            }
+            val filtered = if (showAdult) parsed.items else parsed.items.filter { !it.resolvedIsAdult }
             parsed.copy(items = filtered, hasNextPage = false)
         }
     }
 
     suspend fun getDetailCore(id: String): Anime {
-        val baseUrl = "$BASE/anime/$id?include=categories,genres,animeProductions.producer,streamingLinks,mappings"
+        val baseUrl = "${baseUrl()}/anime/$id?include=categories,genres,animeProductions.producer,streamingLinks,mappings"
         val raw = NetworkClient.getString(
             url = baseUrl,
             headers = headers,
@@ -185,7 +187,7 @@ object KitsuProvider {
 
     suspend fun getCharacters(id: String): List<AnimeCharacter> {
         val raw = NetworkClient.getString(
-            url = "$BASE/anime/$id/castings?include=character&page[limit]=14",
+            url = "${baseUrl()}/anime/$id/castings?include=character&page[limit]=14",
             headers = headers,
             maxRetries = 1,
             source = AnimeSource.KITSU,
@@ -196,7 +198,7 @@ object KitsuProvider {
 
     suspend fun getEpisodes(id: String): List<AnimeEpisode> {
         val raw = NetworkClient.getString(
-            url = "$BASE/anime/$id/episodes?page[limit]=20&sort=number",
+            url = "${baseUrl()}/anime/$id/episodes?page[limit]=20&sort=number",
             headers = headers,
             maxRetries = 1,
             source = AnimeSource.KITSU,
@@ -207,7 +209,7 @@ object KitsuProvider {
 
     suspend fun findByMalId(malId: Int, priority: RequestPriority = RequestPriority.BACKGROUND): Anime? {
         return try {
-            val url = "$BASE/mappings?filter[externalSite]=myanimelist/anime&filter[externalId]=$malId&include=item&$LIST_SPARSE_FIELDS"
+            val url = "${baseUrl()}/mappings?filter[externalSite]=myanimelist/anime&filter[externalId]=$malId&include=item&$LIST_SPARSE_FIELDS"
             val raw = NetworkClient.getString(
                 url = url,
                 headers = headers,
@@ -242,7 +244,7 @@ object KitsuProvider {
         for (offset in listOf(0, 40)) {
             runCatching {
                 val raw = NetworkClient.getString(
-                    url = "$BASE/categories?page[limit]=40&page[offset]=$offset&sort=-totalMediaCount",
+                    url = "${baseUrl()}/categories?page[limit]=40&page[offset]=$offset&sort=-totalMediaCount",
                     headers = headers,
                     source = AnimeSource.KITSU,
                     endpointLabel = "categories:off$offset"
@@ -261,16 +263,15 @@ object KitsuProvider {
             }
         }
         categorySlugMap = updatedMap
-        return items.distinctBy { it.name.lowercase() }
+        return com.example.data.repository.StaticFilterCatalog.mergeWithStatic(items, showAdult)
     }
 
     suspend fun getGenres(): List<String> =
-        getFilterCatalog(showAdult = false).map { it.name }
-            .ifEmpty { listOf("Action", "Adventure", "Comedy", "Drama", "Fantasy", "Romance", "Sci-Fi", "Slice of Life") }
+        getFilterCatalog(showAdult = false).filter { it.category == "GENRES" }.map { it.name }
 
-    suspend fun getRandomPopular(): Anime? {
+    suspend fun getRandomPopular(showAdult: Boolean = false): Anime? {
         val page = Random.nextInt(1, 5)
-        return browse(AnimeFilter(sort = SortOption.POPULARITY), page = page, limit = 20)
+        return browse(AnimeFilter(sort = SortOption.POPULARITY), page = page, limit = 20, showAdult = showAdult)
             .items.randomOrNull()
     }
 
@@ -339,7 +340,7 @@ object KitsuProvider {
         }.sortedBy { it.number }
     }
 
-    private fun parseAnimeList(raw: String, limit: Int): PageResult<Anime> {
+    internal fun parseAnimeList(raw: String, limit: Int): PageResult<Anime> {
         val root = runCatching { JSONObject(raw) }.getOrElse {
             throw TerminalApiException(500, "ERR KT // MALFORMED JSON RESPONSE")
         }
@@ -348,19 +349,36 @@ object KitsuProvider {
         val total = root.optJSONObject("meta")?.let { meta ->
             if (!meta.isNull("count")) meta.optInt("count") else null
         }
+        var parsed = 0
+        var dropped = 0
         val list = buildList(arr.length()) {
             for (i in 0 until arr.length()) {
-                runCatching {
-                    val obj = arr.optJSONObject(i) ?: return@runCatching
-                    add(parseAnimeResource(obj, included, includeDeep = false))
-                }.onFailure {
-                    HttpDebugLog.recordError("KT SKIP BAD ITEM #$i: ${it.message}")
+                val obj = arr.optJSONObject(i)
+                if (obj == null) {
+                    dropped++
+                    continue
                 }
+                val item = runCatching { parseAnimeResource(obj, included, includeDeep = false) }.onFailure {
+                    HttpDebugLog.recordError("KT SKIP BAD ITEM #$i: ${it.message}")
+                }.getOrNull()
+                if (item == null) {
+                    dropped++
+                    continue
+                }
+                parsed++
+                add(item)
+            }
+        }
+        if (arr.length() > 0) {
+            HttpDebugLog.recordRequest("KT", "parse:anime", 200, 1L, raw.length, cacheHit = true, note = "parsed $parsed / dropped $dropped")
+            if (dropped * 2 > arr.length()) {
+                throw TerminalApiException(500, "ERR KT // PAYLOAD SCHEMA DRIFT (dropped $dropped/${arr.length()})")
             }
         }
         val nextLink = root.optJSONObject("links")?.optString("next")
         val hasNext = !nextLink.isNullOrBlank() && nextLink != "null" && list.size >= limit
-        return PageResult(list, hasNext, AnimeSource.KITSU, totalCount = total)
+        val warning = if (dropped > 0 && arr.length() > 0) "KT dropped $dropped/${arr.length()} malformed items" else null
+        return PageResult(list, hasNext, AnimeSource.KITSU, totalCount = total, dropWarning = warning)
     }
 
     private fun buildIncludedMap(arr: JSONArray?): Map<String, JSONObject> {
@@ -474,6 +492,12 @@ object KitsuProvider {
             .ifBlank { posterObj?.optString("original")?.cleanText().orEmpty() }
             .ifBlank { pMed }
 
+        val ageRating = attr.optString("ageRating").cleanText()
+        val nsfwFlag = attr.optBoolean("nsfw", false)
+        val isAdult = nsfwFlag ||
+            ageRating.equals("R18", ignoreCase = true) ||
+            genres.any { it.equals("Hentai", true) || it.equals("Erotica", true) }
+
         return Anime(
             uid = "kitsu:$id",
             source = AnimeSource.KITSU,
@@ -508,7 +532,8 @@ object KitsuProvider {
             year = year,
             startDate = startDate,
             endDate = attr.optString("endDate").cleanText(),
-            ageRating = attr.optString("ageRating").cleanText(),
+            ageRating = ageRating,
+            isAdult = isAdult,
             genres = genres.distinct(),
             tags = tags.distinctBy { it.name },
             studios = studios.distinct(),

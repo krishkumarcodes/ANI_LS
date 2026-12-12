@@ -28,7 +28,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -90,11 +93,15 @@ private fun DebugTabContent(appViewModel: AppViewModel) {
     val type = TuiTheme.type
     val net = TuiTheme.network
     val dataSaverActive = TuiTheme.isDataSaverActive
+    val clipboard = LocalClipboardManager.current
     val logs by appViewModel.debugLogs.collectAsStateWithLifecycle()
     val stats by appViewModel.providerStats.collectAsStateWithLifecycle()
     val errors by appViewModel.appErrors.collectAsStateWithLifecycle()
     val sessionBytes by appViewModel.sessionBytesUsed.collectAsStateWithLifecycle()
     val mockFail by appViewModel.mockFailMode.collectAsStateWithLifecycle()
+    val selfTestRunning by appViewModel.selfTestRunning.collectAsStateWithLifecycle()
+    val selfTestReport by appViewModel.selfTestReport.collectAsStateWithLifecycle()
+    val recovering by appViewModel.recovering.collectAsStateWithLifecycle()
 
     val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
 
@@ -108,13 +115,23 @@ private fun DebugTabContent(appViewModel: AppViewModel) {
             TuiPanel(title = "HTTP DEBUG // NETWORK STATE", heroBrackets = true) {
                 TuiKVTable(
                     rows = listOf(
-                        "CONNECTIVITY" to if (net.isOnline) (if (net.isWifi) "ONLINE (WIFI)" else "ONLINE (CELLULAR)") else "OFFLINE",
+                        "CONNECTIVITY" to if (net.isOnline) (if (net.isWifi) "ONLINE (WIFI)" else "ONLINE (CELLULAR)") else "OFFLINE (ADVISORY)",
                         "DATA SAVER" to if (dataSaverActive) "ACTIVE" else "OFF",
                         "SESSION DATA USED" to sessionMb,
                         "REQUESTS IN BUFFER" to "${logs.size} / 100"
                     )
                 )
                 Spacer(Modifier.height(8.dp))
+                TuiBtn(
+                    label = "RUN SELF-TEST",
+                    loading = selfTestRunning,
+                    variant = TuiBtnVariant.ACCENT,
+                    onClick = { appViewModel.runSelfTest() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("debug_self_test_btn")
+                )
+                Spacer(Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -125,10 +142,114 @@ private fun DebugTabContent(appViewModel: AppViewModel) {
                         modifier = Modifier.weight(1f)
                     )
                     TuiBtn(
+                        label = "RECOVER",
+                        loading = recovering,
+                        variant = TuiBtnVariant.SOLID,
+                        onClick = { appViewModel.recoverConnectionAndCaches() },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("debug_recover_btn")
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TuiBtn(
+                        label = "COPY REPORT",
+                        onClick = {
+                            val reportText = buildString {
+                                appendLine("ANI_LS v${BuildConfig.VERSION_NAME} DEBUG REPORT")
+                                appendLine("ONLINE=${net.isOnline} WIFI=${net.isWifi} SAVER=$dataSaverActive SESSION=$sessionMb")
+                                selfTestReport?.let {
+                                    appendLine()
+                                    appendLine(it.toCopyableText())
+                                }
+                                if (stats.isNotEmpty()) {
+                                    appendLine()
+                                    appendLine("PROVIDER METRICS:")
+                                    stats.forEach { (src, st) ->
+                                        appendLine("  $src req=${st.requests} hit=${st.cacheHits} fail=${st.failures} retry=${st.retries} bytes=${st.bytes}")
+                                    }
+                                }
+                                if (errors.isNotEmpty()) {
+                                    appendLine()
+                                    appendLine("RECENT ERRORS:")
+                                    errors.take(10).forEach { appendLine("  > $it") }
+                                }
+                            }.trim()
+                            clipboard.setText(AnnotatedString(reportText))
+                            appViewModel.showToast("DIAGNOSTIC REPORT COPIED")
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("debug_copy_report_btn")
+                    )
+                    TuiBtn(
                         label = "CLEAR LOG",
                         onClick = { appViewModel.clearDebugLog() },
                         modifier = Modifier.weight(1f)
                     )
+                }
+            }
+        }
+
+        if (selfTestRunning || selfTestReport != null) {
+            item {
+                val report = selfTestReport
+                val passedCount = report?.checks?.count { it.passed } ?: 0
+                val totalCount = report?.checks?.size ?: 0
+                TuiPanel(title = "SELF-TEST DIAGNOSTICS ($passedCount / $totalCount PASS)") {
+                    if (report == null || report.checks.isEmpty()) {
+                        Text(
+                            text = "EXECUTING UNCACHED REQUESTS TO ALL SOURCES…",
+                            style = type.microLabel,
+                            color = colors.accentText
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            report.checks.forEach { check ->
+                                val stColor = if (check.passed) colors.ok else colors.err
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(colors.bg, RoundedCornerShape(2.dp))
+                                        .border(1.dp, stColor.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
+                                        .padding(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "[${if (check.passed) "PASS" else "FAIL"}] ${check.label}",
+                                            style = type.microLabel,
+                                            color = stColor
+                                        )
+                                        Text(
+                                            text = "HTTP ${check.httpCode} · ${check.durationMs}ms",
+                                            style = type.microLabel,
+                                            color = colors.ink
+                                        )
+                                    }
+                                    Text(
+                                        text = "BYTES: ${check.bytes}B · PARSED ITEMS: ${check.itemsCount}",
+                                        style = type.microLabel,
+                                        color = colors.inkDim
+                                    )
+                                    if (!check.errorNote.isNullOrBlank()) {
+                                        Text(
+                                            text = "NOTE: ${check.errorNote}",
+                                            style = type.microLabel,
+                                            color = if (check.passed) colors.inkDim else colors.err
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -386,14 +507,17 @@ private fun AboutTabContent() {
             TuiPanel(title = "DATA SOURCES") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "All metadata, posters, schedules, and rankings are fetched directly from public community APIs:",
+                        text = "All metadata, posters, OP/ED themes, frame matches, schedules, and rankings are fetched directly from free public community APIs (no API keys, no login):",
                         style = type.bodyCompact,
                         color = colors.ink
                     )
                     listOf(
                         "AniList GraphQL API" to "https://anilist.co",
                         "MyAnimeList (via Jikan v4 REST)" to "https://jikan.moe",
-                        "Kitsu JSON:API" to "https://kitsu.app"
+                        "Kitsu JSON:API" to "https://kitsu.app",
+                        "Shikimori REST API" to "https://shikimori.one",
+                        "AnimeThemes API (OP/ED)" to "https://animethemes.moe",
+                        "trace.moe (Frame Search)" to "https://trace.moe"
                     ).forEach { (name, url) ->
                         Row(
                             modifier = Modifier
@@ -429,7 +553,7 @@ private fun AboutTabContent() {
                     )
                     TuiDottedDivider()
                     Text(
-                        text = "NOT AFFILIATED WITH ANILIST, MYANIMELIST OR KITSU. NON-COMMERCIAL OPEN-SOURCE CLIENT.",
+                        text = "NOT AFFILIATED WITH ANILIST, MYANIMELIST, KITSU, SHIKIMORI, ANIMETHEMES OR TRACE.MOE. NON-COMMERCIAL OPEN-SOURCE CLIENT.",
                         style = type.microLabel,
                         color = colors.inkDim
                     )

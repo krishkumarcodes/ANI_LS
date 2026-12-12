@@ -27,11 +27,12 @@ import org.json.JSONObject
 import kotlin.random.Random
 
 object AniListProvider {
-    private const val ENDPOINT = "https://graphql.anilist.co"
+    private fun endpoint(): String = ProviderRegistry.baseUrl(AnimeSource.ANILIST)
 
     private const val LIST_CARD_FIELDS = """
         id
         idMal
+        isAdult
         title { romaji english native }
         coverImage { medium large color }
         format
@@ -48,6 +49,7 @@ object AniListProvider {
     private const val DETAIL_CORE_FIELDS = """
         id
         idMal
+        isAdult
         title { romaji english native }
         coverImage { medium large extraLarge color }
         bannerImage
@@ -69,7 +71,7 @@ object AniListProvider {
         favourites
         rankings { rank type context allTime }
         genres
-        tags { name category rank isMediaSpoiler }
+        tags { name category rank isMediaSpoiler isAdult }
         studios { edges { isMain node { name } } }
         nextAiringEpisode { episode airingAt }
         trailer { id site }
@@ -81,7 +83,7 @@ object AniListProvider {
             val q = """query { SiteStatistics { anime(perPage: 1) { nodes { count } } } }"""
             val payload = JSONObject().put("query", q).toString()
             val raw = NetworkClient.postJson(
-                url = ENDPOINT,
+                url = endpoint(),
                 bodyJson = payload,
                 maxRetries = 0,
                 fastPing = true,
@@ -101,7 +103,8 @@ object AniListProvider {
         page: Int = 1,
         perPage: Int = 20,
         showAdult: Boolean = false,
-        priority: RequestPriority = RequestPriority.USER
+        priority: RequestPriority = RequestPriority.USER,
+        bypassDedupe: Boolean = false
     ): PageResult<Anime> {
         // Studio search redirects through studio lookup so tapping any studio on Detail finds its catalog
         val studioQuery = filter.studio?.trim()
@@ -192,13 +195,14 @@ object AniListProvider {
         val label = if (trimmedQuery.isNotBlank()) "browse:search" else "browse:${sortValue.lowercase()}:p$page"
         val payload = JSONObject().put("query", query).put("variables", vars).toString()
         val raw = NetworkClient.postJson(
-            url = ENDPOINT,
+            url = endpoint(),
             bodyJson = payload,
+            bypassDedupe = bypassDedupe,
             source = AnimeSource.ANILIST,
             endpointLabel = label,
             priority = priority
         )
-        return withContext(Dispatchers.Default) { parsePageMedia(raw) }
+        return withContext(Dispatchers.Default) { parsePageMedia(raw, showAdult) }
     }
 
     suspend fun previewCount(filter: AnimeFilter, showAdult: Boolean): Int? {
@@ -230,7 +234,7 @@ object AniListProvider {
         """.trimIndent()
         val vars = JSONObject().put("search", studioName).put("page", page).put("perPage", perPage.coerceIn(1, 25))
         val raw = NetworkClient.postJson(
-            url = ENDPOINT,
+            url = endpoint(),
             bodyJson = JSONObject().put("query", query).put("variables", vars).toString(),
             source = AnimeSource.ANILIST,
             endpointLabel = "studio:$studioName",
@@ -265,7 +269,7 @@ object AniListProvider {
                 }
             """.trimIndent()
             val raw = NetworkClient.postJson(
-                url = ENDPOINT,
+                url = endpoint(),
                 bodyJson = JSONObject().put("query", query).put("variables", JSONObject().put("idMal", malId)).toString(),
                 source = AnimeSource.ANILIST,
                 endpointLabel = "lookup:mal:$malId",
@@ -288,7 +292,7 @@ object AniListProvider {
         val vars = JSONObject().put("id", id)
         val payload = JSONObject().put("query", query).put("variables", vars).toString()
         val raw = NetworkClient.postJson(
-            url = ENDPOINT,
+            url = endpoint(),
             bodyJson = payload,
             source = AnimeSource.ANILIST,
             endpointLabel = "detail:$id:core",
@@ -321,7 +325,7 @@ object AniListProvider {
         """.trimIndent()
         val payload = JSONObject().put("query", query).put("variables", JSONObject().put("id", id)).toString()
         val raw = NetworkClient.postJson(
-            url = ENDPOINT,
+            url = endpoint(),
             bodyJson = payload,
             source = AnimeSource.ANILIST,
             endpointLabel = "detail:$id:characters",
@@ -349,7 +353,7 @@ object AniListProvider {
         """.trimIndent()
         val payload = JSONObject().put("query", query).put("variables", JSONObject().put("id", id)).toString()
         val raw = NetworkClient.postJson(
-            url = ENDPOINT,
+            url = endpoint(),
             bodyJson = payload,
             source = AnimeSource.ANILIST,
             endpointLabel = "detail:$id:stats",
@@ -381,12 +385,12 @@ object AniListProvider {
                 relations {
                   edges {
                     relationType
-                    node { id title { romaji english } coverImage { medium } format type }
+                    node { id isAdult title { romaji english } coverImage { medium } format type }
                   }
                 }
                 recommendations(perPage: 10, sort: RATING_DESC) {
                   nodes {
-                    mediaRecommendation { id type title { romaji english } coverImage { medium } averageScore }
+                    mediaRecommendation { id isAdult type title { romaji english } coverImage { medium } averageScore }
                   }
                 }
               }
@@ -394,7 +398,7 @@ object AniListProvider {
         """.trimIndent()
         val payload = JSONObject().put("query", query).put("variables", JSONObject().put("id", id)).toString()
         val raw = NetworkClient.postJson(
-            url = ENDPOINT,
+            url = endpoint(),
             bodyJson = payload,
             source = AnimeSource.ANILIST,
             endpointLabel = "detail:$id:relations",
@@ -424,7 +428,7 @@ object AniListProvider {
         """.trimIndent()
         val payload = JSONObject().put("query", query).put("variables", JSONObject().put("id", id)).toString()
         val raw = NetworkClient.postJson(
-            url = ENDPOINT,
+            url = endpoint(),
             bodyJson = payload,
             source = AnimeSource.ANILIST,
             endpointLabel = "home:recs:$id",
@@ -445,7 +449,11 @@ object AniListProvider {
         }
     }
 
-    suspend fun getAiringSchedule(startEpochSec: Long, endEpochSec: Long): List<AiringScheduleItem> {
+    suspend fun getAiringSchedule(
+        startEpochSec: Long,
+        endEpochSec: Long,
+        showAdult: Boolean = false
+    ): List<AiringScheduleItem> {
         val query = """
             query (${'$'}start: Int, ${'$'}end: Int, ${'$'}page: Int) {
               Page(page: ${'$'}page, perPage: 40) {
@@ -479,7 +487,7 @@ object AniListProvider {
                 .put("page", page)
             val payload = JSONObject().put("query", query).put("variables", vars).toString()
             val raw = NetworkClient.postJson(
-                url = ENDPOINT,
+                url = endpoint(),
                 bodyJson = payload,
                 source = AnimeSource.ANILIST,
                 endpointLabel = "schedule:p$page",
@@ -494,7 +502,7 @@ object AniListProvider {
                     runCatching {
                         val item = arr.optJSONObject(i) ?: return@runCatching
                         val media = item.optJSONObject("media") ?: return@runCatching
-                        if (media.optBoolean("isAdult", false)) return@runCatching
+                        if (!showAdult && media.optBoolean("isAdult", false)) return@runCatching
                         results.add(
                             AiringScheduleItem(
                                 anime = parseMedia(media),
@@ -522,7 +530,7 @@ object AniListProvider {
         """.trimIndent()
         val payload = JSONObject().put("query", query).toString()
         val raw = NetworkClient.postJson(
-            url = ENDPOINT,
+            url = endpoint(),
             bodyJson = payload,
             source = AnimeSource.ANILIST,
             endpointLabel = "catalog:genres_tags"
@@ -533,25 +541,26 @@ object AniListProvider {
             val gArr = data.optJSONArray("GenreCollection") ?: JSONArray()
             for (i in 0 until gArr.length()) {
                 val g = gArr.optString(i)
-                if (g.isNotBlank() && !g.equals("null", true) && (showAdult || g != "Hentai")) {
-                    out.add(FilterCatalogItem(name = g, category = "Genre", isAdult = g == "Hentai"))
+                val adult = g.equals("Hentai", true) || g.equals("Erotica", true)
+                if (g.isNotBlank() && !g.equals("null", true) && (showAdult || !adult)) {
+                    out.add(FilterCatalogItem(name = g, category = if (adult) "MATURE (18+)" else "GENRES", isAdult = adult))
                 }
             }
             val tArr = data.optJSONArray("MediaTagCollection") ?: JSONArray()
             for (i in 0 until tArr.length()) {
                 val t = tArr.optJSONObject(i) ?: continue
                 val name = t.optString("name").cleanText() ?: continue
-                val cat = t.optString("category").cleanText()?.substringBefore("-")?.trim() ?: "Theme"
+                val rawCat = t.optString("category").cleanText() ?: "Theme"
                 val adult = t.optBoolean("isAdult", false)
                 if (!showAdult && adult) continue
-                out.add(FilterCatalogItem(name = name, category = cat, isAdult = adult))
+                out.add(FilterCatalogItem(name = name, category = rawCat, isAdult = adult))
             }
-            out
+            com.example.data.repository.StaticFilterCatalog.mergeWithStatic(out, showAdult)
         }
     }
 
     suspend fun getGenres(): List<String> =
-        getFilterCatalog(showAdult = false).filter { it.category == "Genre" }.map { it.name }
+        getFilterCatalog(showAdult = false).filter { it.category == "GENRES" }.map { it.name }
 
     suspend fun getRandomPopular(showAdult: Boolean = false): Anime? {
         val page = Random.nextInt(1, 10)
@@ -580,7 +589,7 @@ object AniListProvider {
             ?: throw TerminalApiException(500, "ERR AL // EMPTY GRAPHQL RESPONSE")
     }
 
-    private fun parsePageMedia(raw: String): PageResult<Anime> {
+    internal fun parsePageMedia(raw: String, showAdult: Boolean = false): PageResult<Anime> {
         val data = extractDataObject(raw)
         val pageObj = data.optJSONObject("Page")
             ?: throw TerminalApiException(500, "ERR AL // MISSING PAGE DATA")
@@ -588,17 +597,36 @@ object AniListProvider {
         val hasNext = pageInfo?.optBoolean("hasNextPage", false) == true
         val total = if (pageInfo != null && !pageInfo.isNull("total")) pageInfo.optInt("total") else null
         val arr = pageObj.optJSONArray("media") ?: JSONArray()
+        var parsed = 0
+        var dropped = 0
         val list = buildList(arr.length()) {
             for (i in 0 until arr.length()) {
-                runCatching {
-                    val obj = arr.optJSONObject(i) ?: return@runCatching
-                    add(parseMedia(obj))
-                }.onFailure {
+                val obj = arr.optJSONObject(i)
+                if (obj == null) {
+                    dropped++
+                    continue
+                }
+                val item = runCatching { parseMedia(obj) }.onFailure {
                     HttpDebugLog.recordError("AL SKIP BAD ITEM #$i: ${it.message}")
+                }.getOrNull()
+                if (item == null) {
+                    dropped++
+                    continue
+                }
+                parsed++
+                if (showAdult || !item.resolvedIsAdult) {
+                    add(item)
                 }
             }
         }
-        return PageResult(list, hasNext, AnimeSource.ANILIST, totalCount = total)
+        if (arr.length() > 0) {
+            HttpDebugLog.recordRequest("AL", "parse:media", 200, 1L, raw.length, cacheHit = true, note = "parsed $parsed / dropped $dropped")
+            if (dropped * 2 > arr.length()) {
+                throw TerminalApiException(500, "ERR AL // PAYLOAD SCHEMA DRIFT (dropped $dropped/${arr.length()})")
+            }
+        }
+        val warning = if (dropped > 0 && arr.length() > 0) "AL dropped $dropped/${arr.length()} malformed items" else null
+        return PageResult(list, hasNext, AnimeSource.ANILIST, totalCount = total, dropWarning = warning)
     }
 
     private fun parseRankings(m: JSONObject): List<AnimeRankingItem> {
@@ -651,7 +679,8 @@ object AniListProvider {
                         name = n,
                         category = t.optString("category").cleanText().orEmpty(),
                         rank = t.optInt("rank", 0),
-                        isMediaSpoiler = t.optBoolean("isMediaSpoiler", false)
+                        isMediaSpoiler = t.optBoolean("isMediaSpoiler", false),
+                        isAdult = t.optBoolean("isAdult", false)
                     )
                 )
             }
@@ -700,6 +729,9 @@ object AniListProvider {
         val largeUrl = coverObj?.optString("large").cleanUrl()
         val extraLargeUrl = coverObj?.optString("extraLarge").cleanUrl()
 
+        val isAdult = m.optBoolean("isAdult", false) ||
+            genres.any { it.equals("Hentai", true) || it.equals("Erotica", true) }
+
         return Anime(
             uid = "anilist:$id",
             source = AnimeSource.ANILIST,
@@ -733,6 +765,7 @@ object AniListProvider {
             year = if (m.isNull("seasonYear")) null else m.optInt("seasonYear").takeIf { it > 0 },
             startDate = formatFuzzyDate(m.optJSONObject("startDate")),
             endDate = formatFuzzyDate(m.optJSONObject("endDate")),
+            isAdult = isAdult,
             sourceMaterial = m.optString("source").cleanText()?.replace('_', ' '),
             countryOfOrigin = m.optString("countryOfOrigin").cleanText(),
             synonyms = synonyms,
@@ -795,7 +828,8 @@ object AniListProvider {
                             source = AnimeSource.ANILIST,
                             title = nTitle,
                             coverUrl = node.optJSONObject("coverImage")?.optString("medium")?.cleanText(),
-                            format = node.optString("format").cleanText()
+                            format = node.optString("format").cleanText(),
+                            isAdult = node.optBoolean("isAdult", false)
                         )
                     )
                 }
@@ -821,7 +855,8 @@ object AniListProvider {
                             source = AnimeSource.ANILIST,
                             title = rTitle,
                             coverUrl = mr.optJSONObject("coverImage")?.optString("medium")?.cleanText(),
-                            score = if (mr.isNull("averageScore")) null else mr.optDouble("averageScore", Double.NaN).takeIf { !it.isNaN() }?.div(10.0)
+                            score = if (mr.isNull("averageScore")) null else mr.optDouble("averageScore", Double.NaN).takeIf { !it.isNaN() }?.div(10.0),
+                            isAdult = mr.optBoolean("isAdult", false)
                         )
                     )
                 }
